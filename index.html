@@ -1,0 +1,2240 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>轻记 SwiftLedger · 智能快捷记账</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', '"PingFang SC"', '"Microsoft YaHei"', 'sans-serif'],
+          },
+          colors: {
+            brand: {
+              50: '#eef2ff',
+              100: '#e0e7ff',
+              500: '#6366f1',
+              600: '#4f46e5',
+              700: '#4338ca',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    @keyframes slideUp {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .animate-slide-up { animation: slideUp 0.2s ease-out forwards; }
+    @keyframes fadeIn {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+    .animate-fade-in { animation: fadeIn 0.16s ease-out forwards; }
+    .kbd {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0.1rem 0.42rem;
+      font-size: 0.7rem;
+      font-weight: 600;
+      line-height: 1.25;
+      border-radius: 0.375rem;
+      border: 1px solid rgba(148, 163, 184, 0.45);
+      background: rgba(241, 245, 249, 0.9);
+      color: #475569;
+    }
+    .dark .kbd {
+      border-color: rgba(100, 116, 139, 0.55);
+      background: rgba(30, 41, 59, 0.9);
+      color: #cbd5e1;
+    }
+    .privacy-blur { filter: blur(6px); user-select: none; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 antialiased transition-colors duration-200">
+  <div id="app" class="min-h-screen flex flex-col lg:flex-row">
+    <!-- Desktop Sidebar -->
+    <aside class="hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:inset-y-0 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 z-30">
+      <div class="p-5 flex items-center gap-3 border-b border-slate-100 dark:border-slate-800">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 flex items-center justify-center text-white shadow-sm">
+          <i data-lucide="wallet" class="w-5 h-5"></i>
+        </div>
+        <div>
+          <h1 class="font-bold text-base tracking-tight">轻记 SwiftLedger</h1>
+          <p class="text-xs text-slate-500 dark:text-slate-400">智能 · 极速 · 快捷记账</p>
+        </div>
+      </div>
+
+      <!-- Ledger Switcher -->
+      <div class="px-4 pt-4 pb-2">
+        <label class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 px-2">当前账本</label>
+        <div class="mt-1.5 flex items-center gap-2">
+          <select id="sidebar-ledger-select" class="w-full text-sm font-medium bg-slate-100 dark:bg-slate-800 border border-transparent focus:border-indigo-500 rounded-xl px-3 py-2 outline-none cursor-pointer"></select>
+          <button id="btn-add-ledger" title="新建账本" class="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition">
+            <i data-lucide="plus" class="w-4 h-4"></i>
+          </button>
+        </div>
+      </div>
+
+      <!-- Nav Items -->
+      <nav class="flex-1 px-3 py-3 space-y-1 overflow-y-auto" id="desktop-nav"></nav>
+
+      <!-- Bottom Quick Actions -->
+      <div class="p-4 border-t border-slate-100 dark:border-slate-800 space-y-2">
+        <button id="btn-sidebar-cmd" class="w-full flex items-center justify-between px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-sm text-slate-600 dark:text-slate-300 transition">
+          <span class="flex items-center gap-2"><i data-lucide="command" class="w-4 h-4"></i> 智能命令</span>
+          <span class="kbd">Ctrl+K</span>
+        </button>
+        <button id="btn-sidebar-add" class="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold shadow-sm transition">
+          <i data-lucide="plus-circle" class="w-4 h-4"></i> 记一笔
+          <span class="text-[11px] bg-white/20 px-1.5 py-0.5 rounded ml-1">N</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Container -->
+    <div class="flex-1 lg:pl-64 flex flex-col min-h-screen">
+      <!-- Top Header -->
+      <header class="sticky top-0 z-20 bg-white/85 dark:bg-slate-900/85 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 px-4 lg:px-8 py-3">
+        <div class="max-w-6xl mx-auto flex items-center justify-between gap-3">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <div class="lg:hidden w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-500 to-violet-600 flex items-center justify-center text-white shrink-0">
+              <i data-lucide="wallet" class="w-4 h-4"></i>
+            </div>
+            <div class="min-w-0">
+              <h2 id="page-title" class="text-base lg:text-lg font-bold truncate">总览</h2>
+            </div>
+            <select id="mobile-ledger-select" class="lg:hidden text-xs font-medium bg-slate-100 dark:bg-slate-800 rounded-lg px-2 py-1.5 outline-none max-w-[110px]"></select>
+          </div>
+
+          <!-- Month Selector + Utility Icons -->
+          <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <div class="hidden sm:flex items-center bg-slate-100 dark:bg-slate-800 rounded-xl p-1">
+              <button id="btn-prev-month" class="p-1.5 rounded-lg hover:bg-white dark:hover:bg-slate-700 transition" title="上个月">
+                <i data-lucide="chevron-left" class="w-4 h-4"></i>
+              </button>
+              <span id="current-month-label" class="px-2.5 text-sm font-semibold tabular-nums min-w-[92px] text-center">2026-12</span>
+              <button id="btn-next-month" class="p-1.5 rounded-lg hover:bg-white dark:hover:bg-slate-700 transition" title="下个月">
+                <i data-lucide="chevron-right" class="w-4 h-4"></i>
+              </button>
+            </div>
+
+            <button id="btn-open-cmd" class="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition" title="智能自然语言记账 (Ctrl+K)">
+              <i data-lucide="sparkles" class="w-4 h-4 text-indigo-500"></i>
+            </button>
+            <button id="btn-toggle-privacy" class="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition" title="隐藏/显示金额 (H)">
+              <i data-lucide="eye" class="w-4 h-4"></i>
+            </button>
+            <button id="btn-toggle-theme" class="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition" title="切换深浅色">
+              <i data-lucide="moon" class="w-4 h-4"></i>
+            </button>
+            <button id="btn-open-shortcuts-help" class="hidden sm:flex p-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition" title="快捷键速查 (?)">
+              <i data-lucide="keyboard" class="w-4 h-4"></i>
+            </button>
+          </div>
+        </div>
+        <!-- Mobile Month Bar -->
+        <div class="sm:hidden flex items-center justify-center gap-4 mt-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+          <button id="btn-prev-month-m" class="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"><i data-lucide="chevron-left" class="w-4 h-4"></i></button>
+          <span id="current-month-label-m" class="text-sm font-semibold tabular-nums">2026-12</span>
+          <button id="btn-next-month-m" class="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"><i data-lucide="chevron-right" class="w-4 h-4"></i></button>
+        </div>
+      </header>
+
+      <!-- Main View Area -->
+      <main id="main-content" class="flex-1 px-4 lg:px-8 py-5 pb-24 lg:pb-10 max-w-6xl w-full mx-auto"></main>
+    </div>
+
+    <!-- Mobile Bottom Navigation -->
+    <nav class="lg:hidden fixed bottom-0 inset-x-0 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 z-30 px-2 py-1.5 flex items-center justify-around" id="mobile-nav"></nav>
+  </div>
+
+  <!-- Floating Quick Add Button (Mobile) -->
+  <button id="fab-add" class="lg:hidden fixed right-4 bottom-20 w-13 h-13 p-3.5 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white shadow-lg shadow-indigo-500/30 z-30 flex items-center justify-center active:scale-95 transition">
+    <i data-lucide="plus" class="w-6 h-6"></i>
+  </button>
+
+  <!-- Modal Root -->
+  <div id="modal-root" class="fixed inset-0 z-50 hidden"></div>
+
+  <!-- Toast Root -->
+  <div id="toast-root" class="fixed bottom-24 lg:bottom-6 right-4 lg:right-6 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none"></div>
+
+  <script>
+    // =========================================================================
+    // Constants & Seed Data
+    // =========================================================================
+    const STORAGE_KEY = 'swiftledger_v1_state';
+    const TODAY = new Date();
+    const formatDate = (d) => {
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    };
+    const formatMonth = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    const addDays = (dateStr, offset) => {
+      const d = new Date(dateStr + 'T12:00:00');
+      d.setDate(d.getDate() + offset);
+      return formatDate(d);
+    };
+    const currentMonthStr = formatMonth(TODAY);
+    const todayStr = formatDate(TODAY);
+
+    const CATEGORIES = {
+      expense: [
+        { id: '餐饮', icon: 'utensils', color: '#f97316', bg: 'bg-orange-100 dark:bg-orange-950/60', text: 'text-orange-600 dark:text-orange-400' },
+        { id: '交通', icon: 'car', color: '#3b82f6', bg: 'bg-blue-100 dark:bg-blue-950/60', text: 'text-blue-600 dark:text-blue-400' },
+        { id: '购物', icon: 'shopping-bag', color: '#ec4899', bg: 'bg-pink-100 dark:bg-pink-950/60', text: 'text-pink-600 dark:text-pink-400' },
+        { id: '娱乐', icon: 'gamepad-2', color: '#8b5cf6', bg: 'bg-violet-100 dark:bg-violet-950/60', text: 'text-violet-600 dark:text-violet-400' },
+        { id: '居家', icon: 'home', color: '#14b8a6', bg: 'bg-teal-100 dark:bg-teal-950/60', text: 'text-teal-600 dark:text-teal-400' },
+        { id: '医疗', icon: 'heart-pulse', color: '#ef4444', bg: 'bg-red-100 dark:bg-red-950/60', text: 'text-red-600 dark:text-red-400' },
+        { id: '学习', icon: 'book-open', color: '#06b6d4', bg: 'bg-cyan-100 dark:bg-cyan-950/60', text: 'text-cyan-600 dark:text-cyan-400' },
+        { id: '订阅', icon: 'repeat', color: '#6366f1', bg: 'bg-indigo-100 dark:bg-indigo-950/60', text: 'text-indigo-600 dark:text-indigo-400' },
+        { id: '社交', icon: 'coffee', color: '#d97706', bg: 'bg-amber-100 dark:bg-amber-950/60', text: 'text-amber-600 dark:text-amber-400' },
+        { id: '其他', icon: 'more-horizontal', color: '#64748b', bg: 'bg-slate-100 dark:bg-slate-800', text: 'text-slate-600 dark:text-slate-400' }
+      ],
+      income: [
+        { id: '工资', icon: 'briefcase', color: '#10b981', bg: 'bg-emerald-100 dark:bg-emerald-950/60', text: 'text-emerald-600 dark:text-emerald-400' },
+        { id: '副业', icon: 'laptop', color: '#0ea5e9', bg: 'bg-sky-100 dark:bg-sky-950/60', text: 'text-sky-600 dark:text-sky-400' },
+        { id: '理财', icon: 'trending-up', color: '#22c55e', bg: 'bg-green-100 dark:bg-green-950/60', text: 'text-green-600 dark:text-green-400' },
+        { id: '红包', icon: 'gift', color: '#f43f5e', bg: 'bg-rose-100 dark:bg-rose-950/60', text: 'text-rose-600 dark:text-rose-400' },
+        { id: '退款', icon: 'rotate-ccw', color: '#8b5cf6', bg: 'bg-violet-100 dark:bg-violet-950/60', text: 'text-violet-600 dark:text-violet-400' },
+        { id: '其他收入', icon: 'plus-circle', color: '#64748b', bg: 'bg-slate-100 dark:bg-slate-800', text: 'text-slate-600 dark:text-slate-400' }
+      ]
+    };
+
+    const MOODS = [
+      { id: 'essential', label: '刚需', emoji: '🧭', cls: 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-800' },
+      { id: 'worth', label: '超值', emoji: '✨', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800' },
+      { id: 'impulse', label: '冲动', emoji: '⚡', cls: 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800' },
+      { id: 'regret', label: '后悔', emoji: '💸', cls: 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800' }
+    ];
+
+    const NAV_ITEMS = [
+      { id: 'dashboard', label: '总览', icon: 'layout-dashboard', key: '1' },
+      { id: 'transactions', label: '流水', icon: 'list', key: '2' },
+      { id: 'analytics', label: '统计', icon: 'pie-chart', key: '3' },
+      { id: 'accounts', label: '资产', icon: 'landmark', key: '4' },
+      { id: 'budget', label: '预算', icon: 'target', key: '5' },
+      { id: 'shortcuts', label: '快捷', icon: 'zap', key: '6' }
+    ];
+
+    function getDefaultState() {
+      const m = currentMonthStr;
+      const dayOfMonth = TODAY.getDate();
+      const d = (offsetFromToday) => {
+        const dt = new Date(TODAY);
+        dt.setDate(Math.max(1, Math.min(28, dayOfMonth - offsetFromToday)));
+        return formatDate(dt);
+      };
+
+      return {
+        activeTab: 'dashboard',
+        activeLedgerId: 'l_daily',
+        selectedMonth: m,
+        privacy: false,
+        darkMode: false,
+        currency: '¥',
+        ledgers: [
+          { id: 'l_daily', name: '日常账本', icon: 'home' },
+          { id: 'l_travel', name: '旅行账本', icon: 'plane' },
+          { id: 'l_side', name: '副业账本', icon: 'briefcase' }
+        ],
+        accounts: [
+          { id: 'a_wechat', name: '微信钱包', type: 'wallet', balance: 2480.50, icon: 'message-circle', color: '#22c55e' },
+          { id: 'a_alipay', name: '支付宝', type: 'wallet', balance: 5820.00, icon: 'smartphone', color: '#3b82f6' },
+          { id: 'a_bank', name: '招商储蓄卡', type: 'bank', balance: 42600.00, icon: 'landmark', color: '#f43f5e' },
+          { id: 'a_invest', name: '基金/理财', type: 'invest', balance: 28500.00, icon: 'trending-up', color: '#8b5cf6' },
+          { id: 'a_credit', name: '信用卡', type: 'credit', balance: -2160.00, limit: 20000, icon: 'credit-card', color: '#f97316' }
+        ],
+        monthlyBudget: 6500,
+        categoryBudgets: {
+          '餐饮': 2000,
+          '交通': 450,
+          '购物': 1200,
+          '娱乐': 600,
+          '居家': 1800,
+          '订阅': 250
+        },
+        recurring: [
+          { id: 'r1', title: '房租物业', amount: 3200, type: 'expense', category: '居家', accountId: 'a_bank', day: 5, active: true, appliedMonth: m },
+          { id: 'r2', title: 'iCloud+ 云空间', amount: 21, type: 'expense', category: '订阅', accountId: 'a_credit', day: 12, active: true, appliedMonth: '' },
+          { id: 'r3', title: 'Spotify 会员', amount: 18, type: 'expense', category: '订阅', accountId: 'a_credit', day: 18, active: true, appliedMonth: '' },
+          { id: 'r4', title: '健身房月卡', amount: 199, type: 'expense', category: '医疗', accountId: 'a_alipay', day: 22, active: true, appliedMonth: '' }
+        ],
+        templates: [
+          { id: 't1', title: '晨间咖啡', type: 'expense', amount: 18, category: '社交', accountId: 'a_wechat', mood: 'worth', note: '瑞幸生椰拿铁' },
+          { id: 't2', title: '地铁通勤', type: 'expense', amount: 5, category: '交通', accountId: 'a_alipay', mood: 'essential', note: '早晚高峰地铁' },
+          { id: 't3', title: '工作午餐', type: 'expense', amount: 35, category: '餐饮', accountId: 'a_wechat', mood: 'essential', note: '轻食/简餐' },
+          { id: 't4', title: '打车回家', type: 'expense', amount: 28, category: '交通', accountId: 'a_alipay', mood: 'worth', note: '加班打车' },
+          { id: 't5', title: '超市采购', type: 'expense', amount: 120, category: '居家', accountId: 'a_wechat', mood: 'essential', note: '果蔬日用' }
+        ],
+        goals: [
+          { id: 'g1', name: '日本秋季旅行基金', target: 12000, current: 6800, icon: 'plane', deadline: '2027-09' },
+          { id: 'g2', name: '应急备用金', target: 30000, current: 21500, icon: 'shield', deadline: '2027-06' }
+        ],
+        transactions: [
+          { id: 'tx1', ledgerId: 'l_daily', type: 'income', amount: 14500, category: '工资', accountId: 'a_bank', toAccountId: null, date: d(12), note: '本月薪资发放', tags: ['薪资'], mood: '' },
+          { id: 'tx2', ledgerId: 'l_daily', type: 'expense', amount: 3200, category: '居家', accountId: 'a_bank', toAccountId: null, date: d(11), note: '房租物业自动扣款', tags: ['固定'], mood: 'essential' },
+          { id: 'tx3', ledgerId: 'l_daily', type: 'expense', amount: 42.5, category: '餐饮', accountId: 'a_wechat', toAccountId: null, date: d(0), note: '工作午餐 · 牛肉饭', tags: ['工作餐'], mood: 'essential' },
+          { id: 'tx4', ledgerId: 'l_daily', type: 'expense', amount: 18, category: '社交', accountId: 'a_wechat', toAccountId: null, date: d(0), note: '晨间拿铁', tags: ['咖啡'], mood: 'worth' },
+          { id: 'tx5', ledgerId: 'l_daily', type: 'expense', amount: 38.6, category: '交通', accountId: 'a_alipay', toAccountId: null, date: d(1), note: '晚上打车回家', tags: ['通勤'], mood: 'worth' },
+          { id: 'tx6', ledgerId: 'l_daily', type: 'expense', amount: 268, category: '购物', accountId: 'a_credit', toAccountId: null, date: d(2), note: '直播间买的外套', tags: ['服饰'], mood: 'impulse' },
+          { id: 'tx7', ledgerId: 'l_daily', type: 'expense', amount: 156, category: '餐饮', accountId: 'a_alipay', toAccountId: null, date: d(3), note: '周末和朋友火锅聚餐', tags: ['聚餐'], mood: 'worth' },
+          { id: 'tx8', ledgerId: 'l_daily', type: 'expense', amount: 89, category: '学习', accountId: 'a_alipay', toAccountId: null, date: d(4), note: '技术电子书订阅', tags: ['成长'], mood: 'worth' },
+          { id: 'tx9', ledgerId: 'l_daily', type: 'expense', amount: 129, category: '娱乐', accountId: 'a_credit', toAccountId: null, date: d(5), note: '买了没怎么玩的游戏', tags: ['Steam'], mood: 'regret' },
+          { id: 'tx10', ledgerId: 'l_daily', type: 'income', amount: 860, category: '副业', accountId: 'a_alipay', toAccountId: null, date: d(6), note: '设计咨询外包尾款', tags: ['兼职'], mood: '' },
+          { id: 'tx11', ledgerId: 'l_daily', type: 'expense', amount: 24.5, category: '交通', accountId: 'a_wechat', toAccountId: null, date: d(1), note: '地铁与共享单车', tags: ['通勤'], mood: 'essential' },
+          { id: 'tx12', ledgerId: 'l_daily', type: 'expense', amount: 198, category: '居家', accountId: 'a_wechat', toAccountId: null, date: d(7), note: '盒马鲜生一周买菜', tags: ['日用'], mood: 'essential' },
+          { id: 'tx13', ledgerId: 'l_daily', type: 'transfer', amount: 1000, category: '转账', accountId: 'a_bank', toAccountId: 'a_alipay', date: d(8), note: '银行卡转入支付宝备用', tags: [], mood: '' },
+          { id: 'tx14', ledgerId: 'l_travel', type: 'expense', amount: 680, category: '交通', accountId: 'a_credit', toAccountId: null, date: d(9), note: '周末高铁往返车票', tags: ['出行'], mood: 'worth' },
+          { id: 'tx15', ledgerId: 'l_side', type: 'income', amount: 2400, category: '副业', accountId: 'a_alipay', toAccountId: null, date: d(4), note: '小程序原型交付款', tags: ['项目'], mood: '' }
+        ]
+      };
+    }
+
+    let state = loadState();
+    let chartInstances = {};
+    let txFilters = { search: '', type: 'all', category: 'all', accountId: 'all', mood: 'all' };
+    let lastDeletedTx = null;
+    let lastAddedTxId = null;
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          return { ...getDefaultState(), ...parsed };
+        }
+      } catch (e) {
+        console.warn('localStorage unavailable', e);
+      }
+      return getDefaultState();
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch (e) {
+        console.warn('saveState failed', e);
+      }
+    }
+
+    // =========================================================================
+    // Helpers
+    // =========================================================================
+    const uid = (p = 'id') => `${p}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+    const fmt = (n, showSign = false) => {
+      const val = Number(n) || 0;
+      const abs = Math.abs(val).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      const sign = val < 0 ? '-' : (showSign && val > 0 ? '+' : '');
+      return `${sign}${state.currency}${abs}`;
+    };
+    const moneySpan = (val, extraCls = '', showSign = false) => {
+      return `<span class="tabular-nums ${state.privacy ? 'privacy-blur' : ''} ${extraCls}">${fmt(val, showSign)}</span>`;
+    };
+    const getCategoryMeta = (catId, type = 'expense') => {
+      const pool = type === 'income' ? CATEGORIES.income : CATEGORIES.expense;
+      return pool.find(c => c.id === catId) || { id: catId || '转账', icon: type === 'transfer' ? 'arrow-left-right' : 'tag', color: '#64748b', bg: 'bg-slate-100 dark:bg-slate-800', text: 'text-slate-600 dark:text-slate-300' };
+    };
+    const getAccountById = (id) => state.accounts.find(a => a.id === id);
+    const getMoodMeta = (id) => MOODS.find(m => m.id === id);
+    const escapeHtml = (s) => String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+    function evaluateMathExpr(expr) {
+      const cleaned = String(expr || '').replace(/[^\d+\-*/().]/g, '');
+      if (!cleaned) return NaN;
+      try {
+        const result = Function(`"use strict"; return (${cleaned})`)();
+        return Number.isFinite(result) ? Math.round(result * 100) / 100 : NaN;
+      } catch {
+        return NaN;
+      }
+    }
+
+    function copyText(text, successMsg = '已复制到剪贴板') {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(() => showToast(successMsg)).catch(() => fallbackCopy(text, successMsg));
+      } else {
+        fallbackCopy(text, successMsg);
+      }
+    }
+    function fallbackCopy(text, successMsg) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+        showToast(successMsg);
+      } catch {
+        showToast('复制失败，请手动选中复制', 'error');
+      }
+      document.body.removeChild(ta);
+    }
+
+    function showToast(message, variant = 'success', actionLabel = null, onAction = null) {
+      const root = document.getElementById('toast-root');
+      const el = document.createElement('div');
+      const colors = variant === 'error'
+        ? 'bg-rose-600 text-white'
+        : variant === 'info'
+        ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900'
+        : 'bg-emerald-600 text-white';
+      el.className = `pointer-events-auto flex items-center justify-between gap-3 px-4 py-3 rounded-xl shadow-lg text-sm font-medium animate-slide-up ${colors}`;
+      el.innerHTML = `<span class="truncate">${escapeHtml(message)}</span>`;
+      if (actionLabel && onAction) {
+        const btn = document.createElement('button');
+        btn.className = 'shrink-0 underline underline-offset-2 text-xs font-bold opacity-95 hover:opacity-100';
+        btn.textContent = actionLabel;
+        btn.onclick = () => {
+          onAction();
+          el.remove();
+        };
+        el.appendChild(btn);
+      }
+      root.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transition = 'opacity 0.2s';
+        setTimeout(() => el.remove(), 220);
+      }, actionLabel ? 4500 : 2600);
+    }
+
+    // =========================================================================
+    // Natural Language Smart Parser (创新亮点：自然语言秒速记账)
+    // =========================================================================
+    function parseNaturalLanguage(input) {
+      const raw = (input || '').trim();
+      if (!raw) return null;
+
+      let text = raw;
+      // Extract tags (#tag)
+      const tags = [];
+      text = text.replace(/#([^\s#]+)/g, (_, t) => {
+        tags.push(t);
+        return ' ';
+      });
+
+      // Detect date keywords
+      let date = todayStr;
+      if (/前天/.test(text)) { date = addDays(todayStr, -2); text = text.replace(/前天/g, ' '); }
+      else if (/昨天/.test(text)) { date = addDays(todayStr, -1); text = text.replace(/昨天/g, ' '); }
+      else if (/大前天/.test(text)) { date = addDays(todayStr, -3); text = text.replace(/大前天/g, ' '); }
+      else if (/今天/.test(text)) { date = todayStr; text = text.replace(/今天/g, ' '); }
+
+      // Detect explicit amount
+      const numMatch = text.match(/(\d+(?:\.\d{1,2})?)/);
+      const amount = numMatch ? parseFloat(numMatch[1]) : 0;
+      if (numMatch) text = text.replace(numMatch[0], ' ');
+
+      // Detect type
+      let type = 'expense';
+      if (/工资|薪资|入账|收入|收到|报销|退款|分红|奖金|兼职|副业|利息|红包/.test(raw)) {
+        type = 'income';
+      } else if (/转给|转入|转账|还款/.test(raw)) {
+        type = 'transfer';
+      }
+
+      // Detect account
+      let accountId = state.accounts[0]?.id || '';
+      for (const acc of state.accounts) {
+        if (raw.includes(acc.name) ||
+            (acc.name.includes('微信') && /微信/.test(raw)) ||
+            (acc.name.includes('支付宝') && /支付宝/.test(raw)) ||
+            (acc.name.includes('信用卡') && /信用卡|花呗/.test(raw)) ||
+            (acc.name.includes('储蓄卡') && /银行卡|储蓄卡|招行|招商/.test(raw))) {
+          accountId = acc.id;
+          break;
+        }
+      }
+
+      // Detect category via keyword dictionary
+      let category = type === 'income' ? '其他收入' : (type === 'transfer' ? '转账' : '其他');
+      const kwMap = [
+        ['餐饮', /饭|餐|吃|面|粉|火锅|烧烤|外卖|麦当劳|肯德基|早餐|午餐|晚餐|夜宵|零食|超市/],
+        ['社交', /咖啡|奶茶|星巴克|瑞幸|喜茶|酒吧|聚会|请客|送礼/],
+        ['交通', /打车|滴滴|地铁|公交|高铁|机票|加油|停车|共享单车|车费/],
+        ['购物', /买|淘宝|京东|拼多多|衣服|鞋|包|数码|护肤|日用/],
+        ['娱乐', /电影|游戏|Steam|KTV|门票|剧本杀|旅游|音乐/],
+        ['居家', /房租|水电|物业|燃气|宽带|话费|家具|维修/],
+        ['医疗', /药|医院|体检|看病|牙科|健身/],
+        ['学习', /书|课程|培训|会员学习|考证/],
+        ['订阅', /iCloud|Spotify|Netflix|会员|订阅|网盘/],
+        ['工资', /工资|薪资|发薪/],
+        ['副业', /副业|兼职|外包|稿费|咨询/],
+        ['理财', /分红|基金|利息|理财|收益/],
+        ['红包', /红包|礼金/],
+        ['退款', /退款|退货|报销/]
+      ];
+      for (const [cat, re] of kwMap) {
+        if (re.test(raw)) {
+          category = cat;
+          if (['工资', '副业', '理财', '红包', '退款'].includes(cat)) type = 'income';
+          break;
+        }
+      }
+
+      // Clean note
+      const note = text.replace(/元|块|微信|支付宝|信用卡|银行卡|招商储蓄卡|钱包/g, '').replace(/\s+/g, ' ').trim() || category;
+
+      // Mood hint
+      let mood = '';
+      if (type === 'expense') {
+        if (/冲动|手滑|剁手/.test(raw)) mood = 'impulse';
+        else if (/后悔|亏了|踩雷/.test(raw)) mood = 'regret';
+        else if (/超值|划算|值/.test(raw)) mood = 'worth';
+        else mood = 'essential';
+      }
+
+      return { amount, type, category, accountId, date, tags, note, mood, valid: amount > 0 };
+    }
+
+    // =========================================================================
+    // Transactions CRUD + Account Balance Sync
+    // =========================================================================
+    function applyTxToAccounts(tx, multiplier = 1) {
+      const amt = Number(tx.amount) * multiplier;
+      const fromAcc = getAccountById(tx.accountId);
+      if (tx.type === 'expense') {
+        if (fromAcc) fromAcc.balance = Math.round((fromAcc.balance - amt) * 100) / 100;
+      } else if (tx.type === 'income') {
+        if (fromAcc) fromAcc.balance = Math.round((fromAcc.balance + amt) * 100) / 100;
+      } else if (tx.type === 'transfer') {
+        const toAcc = getAccountById(tx.toAccountId);
+        if (fromAcc) fromAcc.balance = Math.round((fromAcc.balance - amt) * 100) / 100;
+        if (toAcc) toAcc.balance = Math.round((toAcc.balance + amt) * 100) / 100;
+      }
+    }
+
+    function addTransaction(data, toastMessage = null) {
+      const tx = {
+        id: uid('tx'),
+        ledgerId: data.ledgerId || state.activeLedgerId,
+        type: data.type || 'expense',
+        amount: Math.round(Number(data.amount) * 100) / 100,
+        category: data.category || (data.type === 'income' ? '其他收入' : '其他'),
+        accountId: data.accountId || state.accounts[0]?.id,
+        toAccountId: data.type === 'transfer' ? (data.toAccountId || state.accounts[1]?.id) : null,
+        date: data.date || todayStr,
+        note: (data.note || '').trim(),
+        tags: Array.isArray(data.tags) ? data.tags : [],
+        mood: data.type === 'expense' ? (data.mood || '') : ''
+      };
+      state.transactions.unshift(tx);
+      applyTxToAccounts(tx, 1);
+      lastAddedTxId = tx.id;
+      saveState();
+      render();
+      showToast(toastMessage || `已记账：${tx.category} ${fmt(tx.amount)}`, 'success', '撤销', () => {
+        deleteTransaction(tx.id, true);
+      });
+      return tx;
+    }
+
+    function deleteTransaction(id, silent = false) {
+      const idx = state.transactions.findIndex(t => t.id === id);
+      if (idx === -1) return;
+      const tx = state.transactions[idx];
+      applyTxToAccounts(tx, -1);
+      state.transactions.splice(idx, 1);
+      lastDeletedTx = tx;
+      saveState();
+      render();
+      if (!silent) {
+        showToast('已删除该笔记录', 'info', '恢复', () => {
+          state.transactions.unshift(tx);
+          applyTxToAccounts(tx, 1);
+          saveState();
+          render();
+        });
+      }
+    }
+
+    function updateTransaction(id, updated) {
+      const idx = state.transactions.findIndex(t => t.id === id);
+      if (idx === -1) return;
+      const oldTx = state.transactions[idx];
+      applyTxToAccounts(oldTx, -1);
+      const newTx = {
+        ...oldTx,
+        ...updated,
+        amount: Math.round(Number(updated.amount) * 100) / 100,
+        toAccountId: updated.type === 'transfer' ? updated.toAccountId : null,
+        mood: updated.type === 'expense' ? (updated.mood || '') : ''
+      };
+      state.transactions[idx] = newTx;
+      applyTxToAccounts(newTx, 1);
+      saveState();
+      render();
+      showToast('账单已更新');
+    }
+
+    // =========================================================================
+    // Calculations
+    // =========================================================================
+    function getMonthTransactions(monthStr = state.selectedMonth, ledgerId = state.activeLedgerId) {
+      return state.transactions
+        .filter(t => t.ledgerId === ledgerId && t.date.startsWith(monthStr))
+        .sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
+    }
+
+    function getSummary(txs) {
+      let income = 0, expense = 0, impulseExpense = 0, regretExpense = 0;
+      const byCategory = {};
+      txs.forEach(t => {
+        if (t.type === 'income') income += t.amount;
+        else if (t.type === 'expense') {
+          expense += t.amount;
+          if (t.mood === 'impulse') impulseExpense += t.amount;
+          if (t.mood === 'regret') regretExpense += t.amount;
+          byCategory[t.category] = (byCategory[t.category] || 0) + t.amount;
+        }
+      });
+      return { income, expense, net: income - expense, impulseExpense, regretExpense, byCategory };
+    }
+
+    function getAccountTotals() {
+      let assets = 0, liabilities = 0;
+      state.accounts.forEach(a => {
+        if (a.balance >= 0) assets += a.balance;
+        else liabilities += Math.abs(a.balance);
+      });
+      return { assets, liabilities, netWorth: assets - liabilities };
+    }
+
+    function getDailySafeToSpend(monthExpense) {
+      const [y, m] = state.selectedMonth.split('-').map(Number);
+      const daysInMonth = new Date(y, m, 0).getDate();
+      const isThisMonth = state.selectedMonth === currentMonthStr;
+      const remainingDays = isThisMonth ? Math.max(1, daysInMonth - TODAY.getDate() + 1) : daysInMonth;
+      const pendingRecurring = state.recurring
+        .filter(r => r.active && r.type === 'expense' && r.appliedMonth !== state.selectedMonth)
+        .reduce((s, r) => s + r.amount, 0);
+      const remainingBudget = state.monthlyBudget - monthExpense - pendingRecurring;
+      return {
+        dailySafe: remainingBudget / remainingDays,
+        remainingBudget,
+        remainingDays,
+        pendingRecurring
+      };
+    }
+
+    // =========================================================================
+    // Render Shell
+    // =========================================================================
+    function renderNav() {
+      const desktopNav = document.getElementById('desktop-nav');
+      const mobileNav = document.getElementById('mobile-nav');
+      desktopNav.innerHTML = NAV_ITEMS.map(item => {
+        const active = state.activeTab === item.id;
+        return `<button data-tab="${item.id}" class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium transition ${active ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 font-semibold' : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/70'}">
+          <span class="flex items-center gap-3"><i data-lucide="${item.icon}" class="w-4 h-4"></i>${item.label}</span>
+          <span class="kbd opacity-60">${item.key}</span>
+        </button>`;
+      }).join('');
+
+      mobileNav.innerHTML = NAV_ITEMS.map(item => {
+        const active = state.activeTab === item.id;
+        return `<button data-tab="${item.id}" class="flex flex-col items-center gap-0.5 px-2.5 py-1.5 rounded-xl text-[11px] font-medium transition ${active ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-500 dark:text-slate-400'}">
+          <i data-lucide="${item.icon}" class="w-5 h-5"></i>
+          <span>${item.label}</span>
+        </button>`;
+      }).join('');
+
+      document.querySelectorAll('[data-tab]').forEach(btn => {
+        btn.onclick = () => {
+          state.activeTab = btn.dataset.tab;
+          saveState();
+          render();
+        };
+      });
+
+      const currentNav = NAV_ITEMS.find(n => n.id === state.activeTab);
+      document.getElementById('page-title').textContent = currentNav ? currentNav.label : '总览';
+    }
+
+    function renderLedgerSelectors() {
+      const options = state.ledgers.map(l => `<option value="${l.id}" ${l.id === state.activeLedgerId ? 'selected' : ''}>${escapeHtml(l.name)}</option>`).join('');
+      const s1 = document.getElementById('sidebar-ledger-select');
+      const s2 = document.getElementById('mobile-ledger-select');
+      s1.innerHTML = options;
+      s2.innerHTML = options;
+      s1.onchange = (e) => { state.activeLedgerId = e.target.value; saveState(); render(); };
+      s2.onchange = (e) => { state.activeLedgerId = e.target.value; saveState(); render(); };
+    }
+
+    function destroyCharts() {
+      Object.values(chartInstances).forEach(c => { try { c.destroy(); } catch {} });
+      chartInstances = {};
+    }
+
+    function render() {
+      document.documentElement.classList.toggle('dark', state.darkMode);
+      document.getElementById('current-month-label').textContent = state.selectedMonth;
+      document.getElementById('current-month-label-m').textContent = state.selectedMonth;
+      document.getElementById('btn-toggle-privacy').innerHTML = `<i data-lucide="${state.privacy ? 'eye-off' : 'eye'}" class="w-4 h-4"></i>`;
+      document.getElementById('btn-toggle-theme').innerHTML = `<i data-lucide="${state.darkMode ? 'sun' : 'moon'}" class="w-4 h-4"></i>`;
+
+      renderNav();
+      renderLedgerSelectors();
+      destroyCharts();
+
+      const main = document.getElementById('main-content');
+      if (state.activeTab === 'dashboard') renderDashboard(main);
+      else if (state.activeTab === 'transactions') renderTransactions(main);
+      else if (state.activeTab === 'analytics') renderAnalytics(main);
+      else if (state.activeTab === 'accounts') renderAccounts(main);
+      else if (state.activeTab === 'budget') renderBudget(main);
+      else if (state.activeTab === 'shortcuts') renderShortcuts(main);
+
+      if (window.lucide) lucide.createIcons();
+    }
+
+    // =========================================================================
+    // View: Dashboard (总览)
+    // =========================================================================
+    function renderDashboard(container) {
+      const txs = getMonthTransactions();
+      const sum = getSummary(txs);
+      const { netWorth } = getAccountTotals();
+      const safe = getDailySafeToSpend(sum.expense);
+      const budgetPct = state.monthlyBudget > 0 ? Math.min(100, (sum.expense / state.monthlyBudget) * 100) : 0;
+      const budgetBarColor = budgetPct >= 90 ? 'bg-rose-500' : (budgetPct >= 75 ? 'bg-amber-500' : 'bg-emerald-500');
+      const emotionTotal = sum.impulseExpense + sum.regretExpense;
+
+      container.innerHTML = `
+        <div class="space-y-5 animate-fade-in">
+          <!-- Smart Natural Language Quick Log Bar -->
+          <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-3 sm:p-4 shadow-sm">
+            <div class="flex items-center gap-2.5">
+              <div class="w-9 h-9 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
+                <i data-lucide="sparkles" class="w-4 h-4"></i>
+              </div>
+              <input id="nlp-input" type="text" placeholder="一句话极速记账，例如：昨天 午餐 牛肉饭 42.5 微信 #工作餐" class="flex-1 bg-transparent text-sm outline-none placeholder:text-slate-400" />
+              <button id="btn-nlp-submit" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold shrink-0 transition">
+                解析入账
+              </button>
+            </div>
+            <div id="nlp-preview" class="hidden mt-2.5 pt-2.5 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center gap-2 text-xs"></div>
+          </div>
+
+          <!-- Top KPI Cards -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+            <div class="bg-gradient-to-br from-indigo-600 to-violet-600 text-white rounded-2xl p-5 shadow-sm">
+              <div class="flex items-center justify-between text-indigo-100 text-xs font-medium">
+                <span>本月结余</span>
+                <i data-lucide="scale" class="w-4 h-4"></i>
+              </div>
+              <div class="mt-2 text-2xl font-bold tracking-tight">${moneySpan(sum.net)}</div>
+              <div class="mt-2 flex items-center gap-3 text-xs text-indigo-100/90">
+                <span>收入 ${moneySpan(sum.income)}</span>
+                <span>•</span>
+                <span>支出 ${moneySpan(sum.expense)}</span>
+              </div>
+            </div>
+
+            <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm">
+              <div class="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs font-medium">
+                <span>今日安全可花</span>
+                <span class="px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 text-[11px]">剩 ${safe.remainingDays} 天</span>
+              </div>
+              <div class="mt-2 text-2xl font-bold ${safe.dailySafe < 0 ? 'text-rose-500' : 'text-emerald-600 dark:text-emerald-400'}">${moneySpan(Math.max(0, safe.dailySafe))}</div>
+              <div class="mt-2 text-xs text-slate-500 dark:text-slate-400">
+                已预扣待缴订阅 ${moneySpan(safe.pendingRecurring)}
+              </div>
+            </div>
+
+            <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm">
+              <div class="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs font-medium">
+                <span>总预算进度</span>
+                <span class="tabular-nums font-semibold">${budgetPct.toFixed(0)}%</span>
+              </div>
+              <div class="mt-2 text-2xl font-bold">${moneySpan(sum.expense)}</div>
+              <div class="mt-2.5 w-full h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                <div class="h-full ${budgetBarColor} transition-all duration-300" style="width:${budgetPct}%"></div>
+              </div>
+              <div class="mt-1.5 text-xs text-slate-500 dark:text-slate-400 flex justify-between">
+                <span>预算 ${moneySpan(state.monthlyBudget)}</span>
+                <span>${sum.expense > state.monthlyBudget ? '超支' : '余'} ${moneySpan(Math.abs(state.monthlyBudget - sum.expense))}</span>
+              </div>
+            </div>
+
+            <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm">
+              <div class="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs font-medium">
+                <span>净资产 / 情绪消费</span>
+                <i data-lucide="shield-check" class="w-4 h-4 text-violet-500"></i>
+              </div>
+              <div class="mt-2 text-2xl font-bold">${moneySpan(netWorth)}</div>
+              <div class="mt-2 text-xs flex items-center gap-1.5">
+                <span class="text-amber-600 dark:text-amber-400">⚡ 冲动/后悔 ${moneySpan(emotionTotal)}</span>
+                <span class="text-slate-400">(${sum.expense > 0 ? ((emotionTotal / sum.expense) * 100).toFixed(0) : 0}%)</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- One-tap Quick Templates (快捷模板) -->
+          <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5 shadow-sm">
+            <div class="flex items-center justify-between mb-3">
+              <div class="flex items-center gap-2">
+                <i data-lucide="zap" class="w-4 h-4 text-amber-500"></i>
+                <h3 class="text-sm font-bold">一键快捷模板</h3>
+                <span class="text-xs text-slate-400 hidden sm:inline">点击即入账，支持撤销</span>
+              </div>
+              <button id="btn-manage-templates" class="text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline">管理模板</button>
+            </div>
+            <div class="flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
+              ${state.templates.map(tpl => {
+                const cm = getCategoryMeta(tpl.category, tpl.type);
+                return `<button data-tpl-id="${tpl.id}" class="shrink-0 flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-indigo-400 dark:hover:border-indigo-500 hover:bg-indigo-50/40 dark:hover:bg-indigo-950/30 transition text-left group">
+                  <div class="w-8 h-8 rounded-lg ${cm.bg} ${cm.text} flex items-center justify-center">
+                    <i data-lucide="${cm.icon}" class="w-4 h-4"></i>
+                  </div>
+                  <div>
+                    <div class="text-xs font-semibold">${escapeHtml(tpl.title)}</div>
+                    <div class="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">${moneySpan(tpl.amount)}</div>
+                  </div>
+                </button>`;
+              }).join('')}
+              <button id="btn-add-tpl-inline" class="shrink-0 flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 text-xs font-medium text-slate-500 hover:text-indigo-600 hover:border-indigo-400 transition">
+                <i data-lucide="plus" class="w-4 h-4"></i> 新增快捷
+              </button>
+            </div>
+          </div>
+
+          <!-- Split Section: Recent Transactions + Mini Trend -->
+          <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+            <div class="lg:col-span-2 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5 shadow-sm">
+              <div class="flex items-center justify-between mb-3">
+                <h3 class="text-sm font-bold">最近流水</h3>
+                <button id="btn-goto-tx" class="text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1">
+                  查看全部 <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
+              <div class="divide-y divide-slate-100 dark:divide-slate-800">
+                ${txs.length === 0 ? `<div class="py-10 text-center text-sm text-slate-400">当前账本本月暂无记录，按 <span class="kbd">N</span> 记一笔吧！</div>` :
+                  txs.slice(0, 7).map(t => renderTxRow(t)).join('')}
+              </div>
+            </div>
+
+            <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5 shadow-sm flex flex-col">
+              <div class="flex items-center justify-between mb-3">
+                <h3 class="text-sm font-bold">支出分类分布</h3>
+                <button id="btn-goto-analytics" class="text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline">详情</button>
+              </div>
+              <div class="relative h-56 flex-1">
+                ${Object.keys(sum.byCategory).length === 0
+                  ? `<div class="h-full flex items-center justify-center text-sm text-slate-400">暂无支出数据</div>`
+                  : `<canvas id="dashboard-donut"></canvas>`}
+              </div>
+              <div class="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                ${Object.entries(sum.byCategory).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([cat, amt]) => {
+                  const cm = getCategoryMeta(cat, 'expense');
+                  const pct = sum.expense > 0 ? (amt / sum.expense) * 100 : 0;
+                  return `<div class="flex items-center justify-between text-xs">
+                    <span class="flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-full" style="background:${cm.color}"></span>${escapeHtml(cat)}</span>
+                    <span class="text-slate-500 tabular-nums">${pct.toFixed(0)}% · ${moneySpan(amt)}</span>
+                  </div>`;
+                }).join('')}
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+
+      // NLP Input wiring
+      const nlpInput = document.getElementById('nlp-input');
+      const nlpPreview = document.getElementById('nlp-preview');
+      const updatePreview = () => {
+        const res = parseNaturalLanguage(nlpInput.value);
+        if (!res || !nlpInput.value.trim()) {
+          nlpPreview.classList.add('hidden');
+          return;
+        }
+        nlpPreview.classList.remove('hidden');
+        const acc = getAccountById(res.accountId);
+        const typeLabel = res.type === 'income' ? '收入' : (res.type === 'transfer' ? '转账' : '支出');
+        const typeCls = res.type === 'income' ? 'bg-emerald-100 text-emerald-700' : (res.type === 'transfer' ? 'bg-blue-100 text-blue-700' : 'bg-rose-100 text-rose-700');
+        nlpPreview.innerHTML = `
+          <span class="px-2 py-0.5 rounded-full font-semibold ${typeCls}">${typeLabel}</span>
+          <span class="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 font-semibold">${res.valid ? fmt(res.amount) : '未识别金额'}</span>
+          <span class="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800">${escapeHtml(res.category)}</span>
+          <span class="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800">${acc ? escapeHtml(acc.name) : ''}</span>
+          <span class="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800">${res.date}</span>
+          ${res.tags.map(t => `<span class="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-600">#${escapeHtml(t)}</span>`).join('')}
+          <span class="text-slate-400">备注: ${escapeHtml(res.note)}</span>
+        `;
+      };
+      nlpInput.addEventListener('input', updatePreview);
+      const submitNlp = () => {
+        const res = parseNaturalLanguage(nlpInput.value);
+        if (!res || !res.valid) {
+          showToast('请在输入中包含金额，例如：午餐 35 微信', 'error');
+          return;
+        }
+        addTransaction(res, `智能入账：${res.category} ${fmt(res.amount)}`);
+      };
+      document.getElementById('btn-nlp-submit').onclick = submitNlp;
+      nlpInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); submitNlp(); }
+      });
+
+      // Template clicks
+      container.querySelectorAll('[data-tpl-id]').forEach(btn => {
+        btn.onclick = () => {
+          const tpl = state.templates.find(t => t.id === btn.dataset.tplId);
+          if (!tpl) return;
+          addTransaction({
+            type: tpl.type,
+            amount: tpl.amount,
+            category: tpl.category,
+            accountId: tpl.accountId,
+            date: todayStr,
+            note: tpl.note || tpl.title,
+            mood: tpl.mood || ''
+          }, `快捷记账：${tpl.title} ${fmt(tpl.amount)}`);
+        };
+      });
+
+      document.getElementById('btn-goto-tx').onclick = () => { state.activeTab = 'transactions'; saveState(); render(); };
+      document.getElementById('btn-goto-analytics').onclick = () => { state.activeTab = 'analytics'; saveState(); render(); };
+      document.getElementById('btn-manage-templates').onclick = () => openTemplateModal();
+      document.getElementById('btn-add-tpl-inline').onclick = () => openTemplateModal();
+
+      bindTxRowActions(container);
+
+      // Donut Chart
+      const entries = Object.entries(sum.byCategory).sort((a, b) => b[1] - a[1]);
+      if (entries.length > 0 && window.Chart) {
+        const ctx = document.getElementById('dashboard-donut');
+        chartInstances.dashboardDonut = new Chart(ctx, {
+          type: 'doughnut',
+          data: {
+            labels: entries.map(e => e[0]),
+            datasets: [{
+              data: entries.map(e => e[1]),
+              backgroundColor: entries.map(e => getCategoryMeta(e[0], 'expense').color),
+              borderWidth: 0,
+              hoverOffset: 6
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            cutout: '68%',
+            plugins: {
+              legend: { display: false },
+              tooltip: {
+                callbacks: { label: (c) => ` ${c.label}: ${fmt(c.raw)}` }
+              }
+            }
+          }
+        });
+      }
+    }
+
+    function renderTxRow(t) {
+      const cm = getCategoryMeta(t.category, t.type);
+      const acc = getAccountById(t.accountId);
+      const toAcc = t.toAccountId ? getAccountById(t.toAccountId) : null;
+      const mood = getMoodMeta(t.mood);
+      const amountCls = t.type === 'income' ? 'text-emerald-600 dark:text-emerald-400' : (t.type === 'transfer' ? 'text-blue-600 dark:text-blue-400' : 'text-slate-900 dark:text-slate-100');
+      const displayAmt = t.type === 'income' ? t.amount : (t.type === 'expense' ? -t.amount : t.amount);
+
+      return `<div class="py-3 flex items-center justify-between gap-3 group hover:bg-slate-50/70 dark:hover:bg-slate-800/40 -mx-2 px-2 rounded-xl transition cursor-pointer" data-edit-tx="${t.id}">
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="w-10 h-10 rounded-xl ${cm.bg} ${cm.text} flex items-center justify-center shrink-0">
+            <i data-lucide="${cm.icon}" class="w-4 h-4"></i>
+          </div>
+          <div class="min-w-0">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="text-sm font-semibold truncate">${escapeHtml(t.note || t.category)}</span>
+              ${mood ? `<span class="text-[10px] px-1.5 py-0.5 rounded border ${mood.cls}">${mood.emoji} ${mood.label}</span>` : ''}
+              ${(t.tags || []).map(tag => `<span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500">#${escapeHtml(tag)}</span>`).join('')}
+            </div>
+            <div class="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1.5 mt-0.5">
+              <span>${escapeHtml(t.category)}</span>
+              <span>•</span>
+              <span>${acc ? escapeHtml(acc.name) : ''}${toAcc ? ' → ' + escapeHtml(toAcc.name) : ''}</span>
+              <span>•</span>
+              <span class="tabular-nums">${t.date.slice(5)}</span>
+            </div>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <div class="text-sm font-bold ${amountCls}">${moneySpan(displayAmt, '', t.type === 'income')}</div>
+          <button data-del-tx="${t.id}" title="删除" class="opacity-0 group-hover:opacity-100 p-1.5 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/60 text-slate-400 hover:text-rose-500 transition">
+            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+          </button>
+        </div>
+      </div>`;
+    }
+
+    function bindTxRowActions(container) {
+      container.querySelectorAll('[data-edit-tx]').forEach(row => {
+        row.onclick = (e) => {
+          if (e.target.closest('[data-del-tx]')) return;
+          const tx = state.transactions.find(t => t.id === row.dataset.editTx);
+          if (tx) openTxModal(tx);
+        };
+      });
+      container.querySelectorAll('[data-del-tx]').forEach(btn => {
+        btn.onclick = (e) => {
+          e.stopPropagation();
+          deleteTransaction(btn.dataset.delTx);
+        };
+      });
+    }
+
+    // =========================================================================
+    // View: Transactions (流水)
+    // =========================================================================
+    function renderTransactions(container) {
+      let txs = getMonthTransactions();
+      const filtered = txs.filter(t => {
+        if (txFilters.type !== 'all' && t.type !== txFilters.type) return false;
+        if (txFilters.category !== 'all' && t.category !== txFilters.category) return false;
+        if (txFilters.accountId !== 'all' && t.accountId !== txFilters.accountId && t.toAccountId !== txFilters.accountId) return false;
+        if (txFilters.mood !== 'all' && t.mood !== txFilters.mood) return false;
+        if (txFilters.search) {
+          const q = txFilters.search.toLowerCase();
+          const match = (t.note || '').toLowerCase().includes(q)
+            || (t.category || '').toLowerCase().includes(q)
+            || (t.tags || []).some(tag => tag.toLowerCase().includes(q));
+          if (!match) return false;
+        }
+        return true;
+      });
+      const sum = getSummary(filtered);
+      const allCats = [...new Set([...CATEGORIES.expense.map(c => c.id), ...CATEGORIES.income.map(c => c.id)])];
+
+      // Group by date
+      const groups = {};
+      filtered.forEach(t => {
+        if (!groups[t.date]) groups[t.date] = [];
+        groups[t.date].push(t);
+      });
+      const sortedDates = Object.keys(groups).sort((a, b) => b.localeCompare(a));
+
+      container.innerHTML = `
+        <div class="space-y-4 animate-fade-in">
+          <!-- Filters Bar -->
+          <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm space-y-3">
+            <div class="flex flex-col sm:flex-row gap-2.5">
+              <div class="relative flex-1">
+                <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+                <input id="tx-search" type="text" value="${escapeHtml(txFilters.search)}" placeholder="搜索备注、分类、#标签..." class="w-full pl-9 pr-3 py-2 text-sm rounded-xl bg-slate-100 dark:bg-slate-800 outline-none focus:ring-2 focus:ring-indigo-500/40" />
+              </div>
+              <div class="flex gap-2 flex-wrap">
+                <select id="tx-filter-type" class="text-xs font-medium bg-slate-100 dark:bg-slate-800 rounded-xl px-3 py-2 outline-none">
+                  <option value="all" ${txFilters.type === 'all' ? 'selected' : ''}>全部类型</option>
+                  <option value="expense" ${txFilters.type === 'expense' ? 'selected' : ''}>支出</option>
+                  <option value="income" ${txFilters.type === 'income' ? 'selected' : ''}>收入</option>
+                  <option value="transfer" ${txFilters.type === 'transfer' ? 'selected' : ''}>转账</option>
+                </select>
+                <select id="tx-filter-cat" class="text-xs font-medium bg-slate-100 dark:bg-slate-800 rounded-xl px-3 py-2 outline-none">
+                  <option value="all">全部分类</option>
+                  ${allCats.map(c => `<option value="${c}" ${txFilters.category === c ? 'selected' : ''}>${c}</option>`).join('')}
+                </select>
+                <select id="tx-filter-acc" class="text-xs font-medium bg-slate-100 dark:bg-slate-800 rounded-xl px-3 py-2 outline-none">
+                  <option value="all">全部账户</option>
+                  ${state.accounts.map(a => `<option value="${a.id}" ${txFilters.accountId === a.id ? 'selected' : ''}>${escapeHtml(a.name)}</option>`).join('')}
+                </select>
+                <select id="tx-filter-mood" class="text-xs font-medium bg-slate-100 dark:bg-slate-800 rounded-xl px-3 py-2 outline-none">
+                  <option value="all">全部情绪</option>
+                  ${MOODS.map(m => `<option value="${m.id}" ${txFilters.mood === m.id ? 'selected' : ''}>${m.emoji} ${m.label}</option>`).join('')}
+                </select>
+              </div>
+            </div>
+            <div class="flex items-center justify-between text-xs pt-2 border-t border-slate-100 dark:border-slate-800">
+              <div class="flex items-center gap-3 text-slate-500">
+                <span>共 <strong>${filtered.length}</strong> 笔</span>
+                <span>支出 ${moneySpan(sum.expense, 'text-rose-500 font-semibold')}</span>
+                <span>收入 ${moneySpan(sum.income, 'text-emerald-600 font-semibold')}</span>
+              </div>
+              <div class="flex items-center gap-2">
+                ${(txFilters.search || txFilters.type !== 'all' || txFilters.category !== 'all' || txFilters.accountId !== 'all' || txFilters.mood !== 'all')
+                  ? `<button id="btn-reset-filters" class="text-indigo-600 dark:text-indigo-400 hover:underline font-medium">清空筛选</button>` : ''}
+                <button id="btn-export-csv" class="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 font-medium flex items-center gap-1">
+                  <i data-lucide="download" class="w-3.5 h-3.5"></i> 导出 CSV
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Grouped List -->
+          <div class="space-y-3">
+            ${sortedDates.length === 0 ? `<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 py-14 text-center text-sm text-slate-400">没有符合条件的账单记录</div>` :
+              sortedDates.map(date => {
+                const dayTxs = groups[date];
+                const dSum = getSummary(dayTxs);
+                return `<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 px-4 sm:px-5 py-3 shadow-sm">
+                  <div class="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 pb-2 border-b border-slate-100 dark:border-slate-800">
+                    <span class="font-semibold text-slate-700 dark:text-slate-300 tabular-nums">${date} ${date === todayStr ? '· 今天' : ''}</span>
+                    <div class="flex items-center gap-3 tabular-nums">
+                      ${dSum.income > 0 ? `<span class="text-emerald-600">收 ${fmt(dSum.income)}</span>` : ''}
+                      ${dSum.expense > 0 ? `<span>支 ${fmt(dSum.expense)}</span>` : ''}
+                    </div>
+                  </div>
+                  <div class="divide-y divide-slate-100 dark:divide-slate-800">
+                    ${dayTxs.map(t => renderTxRow(t)).join('')}
+                  </div>
+                </div>`;
+              }).join('')}
+          </div>
+        </div>
+      `;
+
+      const searchEl = document.getElementById('tx-search');
+      searchEl.addEventListener('input', (e) => {
+        txFilters.search = e.target.value;
+        const pos = e.target.selectionStart;
+        renderTransactions(container);
+        if (window.lucide) lucide.createIcons();
+        const nextEl = document.getElementById('tx-search');
+        nextEl.focus();
+        nextEl.setSelectionRange(pos, pos);
+      });
+      document.getElementById('tx-filter-type').onchange = (e) => { txFilters.type = e.target.value; render(); };
+      document.getElementById('tx-filter-cat').onchange = (e) => { txFilters.category = e.target.value; render(); };
+      document.getElementById('tx-filter-acc').onchange = (e) => { txFilters.accountId = e.target.value; render(); };
+      document.getElementById('tx-filter-mood').onchange = (e) => { txFilters.mood = e.target.value; render(); };
+      const resetBtn = document.getElementById('btn-reset-filters');
+      if (resetBtn) resetBtn.onclick = () => {
+        txFilters = { search: '', type: 'all', category: 'all', accountId: 'all', mood: 'all' };
+        render();
+      };
+      document.getElementById('btn-export-csv').onclick = exportCSV;
+      bindTxRowActions(container);
+    }
+
+    // =========================================================================
+    // View: Analytics (统计)
+    // =========================================================================
+    function renderAnalytics(container) {
+      const txs = getMonthTransactions();
+      const sum = getSummary(txs);
+      const entries = Object.entries(sum.byCategory).sort((a, b) => b[1] - a[1]);
+
+      // Daily expense series
+      const [y, m] = state.selectedMonth.split('-').map(Number);
+      const daysInMonth = new Date(y, m, 0).getDate();
+      const labels = [];
+      const dailyExp = [];
+      const dailyInc = [];
+      for (let i = 1; i <= daysInMonth; i++) {
+        const ds = `${state.selectedMonth}-${String(i).padStart(2, '0')}`;
+        labels.push(`${i}日`);
+        let eSum = 0, iSum = 0;
+        txs.forEach(t => {
+          if (t.date === ds) {
+            if (t.type === 'expense') eSum += t.amount;
+            else if (t.type === 'income') iSum += t.amount;
+          }
+        });
+        dailyExp.push(eSum);
+        dailyInc.push(iSum);
+      }
+
+      // Mood breakdown
+      const moodStats = MOODS.map(md => {
+        const amt = txs.filter(t => t.type === 'expense' && t.mood === md.id).reduce((s, t) => s + t.amount, 0);
+        return { ...md, amount: amt, pct: sum.expense > 0 ? (amt / sum.expense) * 100 : 0 };
+      });
+
+      container.innerHTML = `
+        <div class="space-y-5 animate-fade-in">
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm">
+              <div class="text-xs text-slate-500">本月总支出</div>
+              <div class="mt-1 text-2xl font-bold text-rose-500">${moneySpan(sum.expense)}</div>
+              <div class="text-xs text-slate-400 mt-1">日均 ${moneySpan(sum.expense / daysInMonth)}</div>
+            </div>
+            <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm">
+              <div class="text-xs text-slate-500">本月总收入</div>
+              <div class="mt-1 text-2xl font-bold text-emerald-600">${moneySpan(sum.income)}</div>
+              <div class="text-xs text-slate-400 mt-1">储蓄率 ${sum.income > 0 ? Math.max(0, ((sum.income - sum.expense) / sum.income) * 100).toFixed(1) : 0}%</div>
+            </div>
+            <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm">
+              <div class="text-xs text-slate-500">最大单笔支出</div>
+              <div class="mt-1 text-2xl font-bold">${moneySpan(Math.max(0, ...txs.filter(t => t.type === 'expense').map(t => t.amount)))}</div>
+              <div class="text-xs text-slate-400 mt-1">共记录 ${txs.filter(t => t.type === 'expense').length} 笔支出</div>
+            </div>
+          </div>
+
+          <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm">
+            <h3 class="text-sm font-bold mb-3">每日收支趋势</h3>
+            <div class="relative h-64">
+              <canvas id="analytics-trend-chart"></canvas>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm">
+              <h3 class="text-sm font-bold mb-3">分类排行（点击筛选流水）</h3>
+              <div class="space-y-3">
+                ${entries.length === 0 ? `<div class="py-8 text-center text-sm text-slate-400">暂无支出记录</div>` :
+                  entries.map(([cat, amt]) => {
+                    const cm = getCategoryMeta(cat, 'expense');
+                    const pct = sum.expense > 0 ? (amt / sum.expense) * 100 : 0;
+                    return `<button data-cat-jump="${cat}" class="w-full text-left group">
+                      <div class="flex items-center justify-between text-xs mb-1">
+                        <span class="flex items-center gap-2 font-semibold group-hover:text-indigo-600 transition">
+                          <i data-lucide="${cm.icon}" class="w-3.5 h-3.5" style="color:${cm.color}"></i> ${escapeHtml(cat)}
+                        </span>
+                        <span class="tabular-nums text-slate-600 dark:text-slate-300">${pct.toFixed(1)}% · <strong>${moneySpan(amt)}</strong></span>
+                      </div>
+                      <div class="w-full h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                        <div class="h-full rounded-full transition-all duration-300" style="width:${pct}%; background:${cm.color}"></div>
+                      </div>
+                    </button>`;
+                  }).join('')}
+              </div>
+            </div>
+
+            <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm">
+              <div class="flex items-center justify-between mb-3">
+                <h3 class="text-sm font-bold">情绪消费洞察（特色功能）</h3>
+                <span class="text-[11px] text-slate-400">帮你识别非必要消费</span>
+              </div>
+              <div class="grid grid-cols-2 gap-3">
+                ${moodStats.map(md => `
+                  <div class="p-3.5 rounded-xl border ${md.cls}">
+                    <div class="text-sm font-bold">${md.emoji} ${md.label}</div>
+                    <div class="mt-1.5 text-lg font-bold">${moneySpan(md.amount)}</div>
+                    <div class="text-[11px] opacity-80 mt-0.5">占总支出 ${md.pct.toFixed(1)}%</div>
+                  </div>
+                `).join('')}
+              </div>
+              <p class="mt-3 text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                建议把每月的「冲动 + 后悔」支出控制在总支出的 <strong>10%</strong> 以内；在记账弹窗中标记消费情绪即可自动归类统计。
+              </p>
+            </div>
+          </div>
+        </div>
+      `;
+
+      container.querySelectorAll('[data-cat-jump]').forEach(btn => {
+        btn.onclick = () => {
+          txFilters = { search: '', type: 'expense', category: btn.dataset.catJump, accountId: 'all', mood: 'all' };
+          state.activeTab = 'transactions';
+          saveState();
+          render();
+        };
+      });
+
+      if (window.Chart) {
+        const ctx = document.getElementById('analytics-trend-chart');
+        const isDark = state.darkMode;
+        chartInstances.trend = new Chart(ctx, {
+          type: 'bar',
+          data: {
+            labels,
+            datasets: [
+              { label: '支出', data: dailyExp, backgroundColor: 'rgba(99, 102, 241, 0.85)', borderRadius: 4 },
+              { label: '收入', data: dailyInc, backgroundColor: 'rgba(16, 185, 129, 0.85)', borderRadius: 4 }
+            ]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: {
+              x: { grid: { display: false }, ticks: { color: isDark ? '#94a3b8' : '#64748b', maxTicksLimit: 10 } },
+              y: { grid: { color: isDark ? 'rgba(148,163,184,0.12)' : 'rgba(148,163,184,0.2)' }, ticks: { color: isDark ? '#94a3b8' : '#64748b' } }
+            },
+            plugins: {
+              legend: { labels: { color: isDark ? '#cbd5e1' : '#334155', boxWidth: 10 } },
+              tooltip: { callbacks: { label: (c) => ` ${c.dataset.label}: ${fmt(c.raw)}` } }
+            }
+          }
+        });
+      }
+    }
+
+    // =========================================================================
+    // View: Accounts (资产)
+    // =========================================================================
+    function renderAccounts(container) {
+      const { assets, liabilities, netWorth } = getAccountTotals();
+      container.innerHTML = `
+        <div class="space-y-5 animate-fade-in">
+          <div class="bg-gradient-to-br from-slate-900 to-slate-800 dark:from-indigo-950 dark:to-slate-900 text-white rounded-2xl p-6 shadow-sm">
+            <div class="text-xs text-slate-300">当前净资产（总资产 - 总负债）</div>
+            <div class="mt-2 text-3xl font-bold tracking-tight">${moneySpan(netWorth)}</div>
+            <div class="mt-4 flex flex-wrap gap-6 text-sm">
+              <div><span class="text-slate-400 text-xs block">总资产</span><strong>${moneySpan(assets)}</strong></div>
+              <div><span class="text-slate-400 text-xs block">总负债</span><strong class="text-rose-400">${moneySpan(liabilities)}</strong></div>
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between">
+            <h3 class="text-sm font-bold">资产与负债账户</h3>
+            <button id="btn-add-account" class="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold flex items-center gap-1.5 transition">
+              <i data-lucide="plus" class="w-3.5 h-3.5"></i> 新增账户
+            </button>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            ${state.accounts.map(a => {
+              const isCredit = a.type === 'credit';
+              const used = isCredit && a.limit ? Math.min(100, (Math.abs(Math.min(0, a.balance)) / a.limit) * 100) : 0;
+              return `<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm flex flex-col justify-between">
+                <div class="flex items-center justify-between">
+                  <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-xl flex items-center justify-center text-white" style="background:${a.color}">
+                      <i data-lucide="${a.icon || 'wallet'}" class="w-5 h-5"></i>
+                    </div>
+                    <div>
+                      <div class="text-sm font-bold">${escapeHtml(a.name)}</div>
+                      <div class="text-[11px] text-slate-400">${isCredit ? '信用账户' : a.type === 'invest' ? '投资理财' : a.type === 'bank' ? '银行储蓄' : '现金/钱包'}</div>
+                    </div>
+                  </div>
+                  <button data-edit-acc="${a.id}" class="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400">
+                    <i data-lucide="edit-2" class="w-3.5 h-3.5"></i>
+                  </button>
+                </div>
+                <div class="mt-4">
+                  <div class="text-2xl font-bold ${a.balance < 0 ? 'text-rose-500' : ''}">${moneySpan(a.balance)}</div>
+                  ${isCredit && a.limit ? `
+                    <div class="mt-2.5 w-full h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                      <div class="h-full bg-orange-500" style="width:${used}%"></div>
+                    </div>
+                    <div class="mt-1 text-[11px] text-slate-400 flex justify-between">
+                      <span>已用 ${used.toFixed(0)}%</span>
+                      <span>额度 ${moneySpan(a.limit)}</span>
+                    </div>` : ''}
+                </div>
+              </div>`;
+            }).join('')}
+          </div>
+
+          <!-- Savings Goals -->
+          <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm">
+            <div class="flex items-center justify-between mb-4">
+              <div>
+                <h3 class="text-sm font-bold">愿望清单 / 存钱罐</h3>
+                <p class="text-xs text-slate-400 mt-0.5">可视化追踪你的储蓄目标</p>
+              </div>
+              <button id="btn-add-goal" class="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-semibold flex items-center gap-1">
+                <i data-lucide="plus" class="w-3.5 h-3.5"></i> 新目标
+              </button>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+              ${state.goals.map(g => {
+                const pct = g.target > 0 ? Math.min(100, (g.current / g.target) * 100) : 0;
+                return `<div class="p-4 rounded-xl border border-slate-200 dark:border-slate-800">
+                  <div class="flex items-center justify-between">
+                    <span class="text-sm font-bold flex items-center gap-2">
+                      <i data-lucide="${g.icon || 'target'}" class="w-4 h-4 text-indigo-500"></i> ${escapeHtml(g.name)}
+                    </span>
+                    <span class="text-xs text-slate-400">目标 ${escapeHtml(g.deadline || '')}</span>
+                  </div>
+                  <div class="mt-2 flex items-baseline justify-between">
+                    <span class="text-lg font-bold text-indigo-600 dark:text-indigo-400">${moneySpan(g.current)}</span>
+                    <span class="text-xs text-slate-500">/ ${moneySpan(g.target)} (${pct.toFixed(0)}%)</span>
+                  </div>
+                  <div class="mt-2 w-full h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                    <div class="h-full bg-indigo-500 rounded-full" style="width:${pct}%"></div>
+                  </div>
+                  <div class="mt-3 flex justify-end gap-2">
+                    <button data-topup-goal="${g.id}" class="text-xs px-2.5 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 font-semibold hover:bg-indigo-100 transition">+ 存入 ¥500</button>
+                  </div>
+                </div>`;
+              }).join('')}
+            </div>
+          </div>
+        </div>
+      `;
+
+      document.getElementById('btn-add-account').onclick = () => openAccountModal();
+      container.querySelectorAll('[data-edit-acc]').forEach(btn => {
+        btn.onclick = () => {
+          const acc = getAccountById(btn.dataset.editAcc);
+          if (acc) openAccountModal(acc);
+        };
+      });
+      document.getElementById('btn-add-goal').onclick = () => openGoalModal();
+      container.querySelectorAll('[data-topup-goal]').forEach(btn => {
+        btn.onclick = () => {
+          const g = state.goals.find(x => x.id === btn.dataset.topupGoal);
+          if (g) {
+            g.current = Math.min(g.target * 2, g.current + 500);
+            saveState();
+            render();
+            showToast(`已为「${g.name}」存入 ¥500`);
+          }
+        };
+      });
+    }
+
+    // =========================================================================
+    // View: Budget & Recurring (预算 & 周期订阅)
+    // =========================================================================
+    function renderBudget(container) {
+      const txs = getMonthTransactions();
+      const sum = getSummary(txs);
+      const totalPct = state.monthlyBudget > 0 ? Math.min(100, (sum.expense / state.monthlyBudget) * 100) : 0;
+
+      container.innerHTML = `
+        <div class="space-y-5 animate-fade-in">
+          <!-- Total Budget -->
+          <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm">
+            <div class="flex items-center justify-between flex-wrap gap-3">
+              <div>
+                <h3 class="text-sm font-bold">本月总预算设置</h3>
+                <p class="text-xs text-slate-400 mt-0.5">控制月度开支节奏，自动计算每日安全可花金额</p>
+              </div>
+              <div class="flex items-center gap-2">
+                <span class="text-sm text-slate-500">¥</span>
+                <input id="input-total-budget" type="number" value="${state.monthlyBudget}" class="w-28 text-sm font-bold tabular-nums px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 outline-none focus:ring-2 focus:ring-indigo-500/40" />
+                <button id="btn-save-total-budget" class="px-3 py-1.5 rounded-xl bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 transition">保存</button>
+              </div>
+            </div>
+            <div class="mt-4 w-full h-3 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+              <div class="h-full ${totalPct >= 90 ? 'bg-rose-500' : totalPct >= 75 ? 'bg-amber-500' : 'bg-emerald-500'} transition-all" style="width:${totalPct}%"></div>
+            </div>
+            <div class="mt-2 flex justify-between text-xs text-slate-500">
+              <span>已使用 ${moneySpan(sum.expense)} (${totalPct.toFixed(1)}%)</span>
+              <span>剩余 ${moneySpan(state.monthlyBudget - sum.expense)}</span>
+            </div>
+          </div>
+
+          <!-- Category Budgets -->
+          <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm">
+            <h3 class="text-sm font-bold mb-4">分类预算监控</h3>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+              ${Object.entries(state.categoryBudgets).map(([cat, limit]) => {
+                const cm = getCategoryMeta(cat, 'expense');
+                const spent = sum.byCategory[cat] || 0;
+                const pct = limit > 0 ? Math.min(100, (spent / limit) * 100) : 0;
+                const barCls = pct >= 100 ? 'bg-rose-500' : pct >= 80 ? 'bg-amber-500' : 'bg-indigo-500';
+                return `<div class="p-3.5 rounded-xl border border-slate-100 dark:border-slate-800">
+                  <div class="flex items-center justify-between text-xs mb-2">
+                    <span class="flex items-center gap-2 font-semibold">
+                      <i data-lucide="${cm.icon}" class="w-4 h-4" style="color:${cm.color}"></i> ${escapeHtml(cat)}
+                    </span>
+                    <div class="flex items-center gap-1.5">
+                      <span class="text-slate-500">${moneySpan(spent)} / ¥</span>
+                      <input type="number" data-cat-budget="${cat}" value="${limit}" class="w-20 text-right font-semibold tabular-nums px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 outline-none" />
+                    </div>
+                  </div>
+                  <div class="w-full h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                    <div class="h-full ${barCls} rounded-full transition-all" style="width:${pct}%"></div>
+                  </div>
+                </div>`;
+              }).join('')}
+            </div>
+          </div>
+
+          <!-- Recurring Bills & Subscriptions Radar -->
+          <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm">
+            <div class="flex items-center justify-between mb-4">
+              <div>
+                <h3 class="text-sm font-bold flex items-center gap-2"><i data-lucide="radar" class="w-4 h-4 text-indigo-500"></i> 周期账单 & 订阅雷达</h3>
+                <p class="text-xs text-slate-400 mt-0.5">每月固定支出自动预警，一键入账</p>
+              </div>
+              <button id="btn-add-recurring" class="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-semibold flex items-center gap-1">
+                <i data-lucide="plus" class="w-3.5 h-3.5"></i> 添加周期项
+              </button>
+            </div>
+            <div class="divide-y divide-slate-100 dark:divide-slate-800">
+              ${state.recurring.map(r => {
+                const applied = r.appliedMonth === state.selectedMonth;
+                const cm = getCategoryMeta(r.category, r.type);
+                return `<div class="py-3 flex items-center justify-between gap-3">
+                  <div class="flex items-center gap-3 min-w-0">
+                    <div class="w-9 h-9 rounded-xl ${cm.bg} ${cm.text} flex items-center justify-center shrink-0">
+                      <i data-lucide="${cm.icon}" class="w-4 h-4"></i>
+                    </div>
+                    <div class="min-w-0">
+                      <div class="text-sm font-semibold truncate">${escapeHtml(r.title)}</div>
+                      <div class="text-xs text-slate-400">每月 ${r.day} 号 · ${escapeHtml(r.category)}</div>
+                    </div>
+                  </div>
+                  <div class="flex items-center gap-2.5 shrink-0">
+                    <span class="text-sm font-bold">${moneySpan(r.amount)}</span>
+                    ${applied
+                      ? `<span class="text-[11px] px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 font-semibold">本月已入账</span>`
+                      : `<button data-apply-rec="${r.id}" class="text-[11px] px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold transition">一键入账</button>`}
+                    <button data-del-rec="${r.id}" class="p-1 text-slate-400 hover:text-rose-500"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+                  </div>
+                </div>`;
+              }).join('')}
+            </div>
+          </div>
+        </div>
+      `;
+
+      document.getElementById('btn-save-total-budget').onclick = () => {
+        const val = parseFloat(document.getElementById('input-total-budget').value);
+        if (!Number.isFinite(val) || val < 0) return showToast('请输入有效的预算金额', 'error');
+        state.monthlyBudget = val;
+        saveState();
+        render();
+        showToast('月度总预算已更新');
+      };
+      container.querySelectorAll('[data-cat-budget]').forEach(inp => {
+        inp.onchange = () => {
+          const val = parseFloat(inp.value);
+          if (Number.isFinite(val) && val >= 0) {
+            state.categoryBudgets[inp.dataset.catBudget] = val;
+            saveState();
+            render();
+            showToast(`「${inp.dataset.catBudget}」预算已更新`);
+          }
+        };
+      });
+      container.querySelectorAll('[data-apply-rec]').forEach(btn => {
+        btn.onclick = () => {
+          const r = state.recurring.find(x => x.id === btn.dataset.applyRec);
+          if (!r) return;
+          r.appliedMonth = state.selectedMonth;
+          addTransaction({
+            type: r.type,
+            amount: r.amount,
+            category: r.category,
+            accountId: r.accountId,
+            date: todayStr,
+            note: `${r.title}（周期账单）`,
+            mood: 'essential'
+          });
+        };
+      });
+      container.querySelectorAll('[data-del-rec]').forEach(btn => {
+        btn.onclick = () => {
+          state.recurring = state.recurring.filter(x => x.id !== btn.dataset.delRec);
+          saveState();
+          render();
+          showToast('已移除周期账单');
+        };
+      });
+      document.getElementById('btn-add-recurring').onclick = () => openRecurringModal();
+    }
+
+    // =========================================================================
+    // View: Shortcuts & Workflow Hub (快捷中心 - 核心特色)
+    // =========================================================================
+    function renderShortcuts(container) {
+      const baseUrl = window.location.href.split('?')[0].split('#')[0];
+      container.innerHTML = `
+        <div class="space-y-5 animate-fade-in">
+          <!-- Hero -->
+          <div class="bg-gradient-to-br from-indigo-600 to-violet-600 text-white rounded-2xl p-6 shadow-sm">
+            <div class="flex items-center gap-2 text-indigo-100 text-xs font-semibold">
+              <i data-lucide="zap" class="w-4 h-4"></i> 效率工作流中心
+            </div>
+            <h3 class="text-xl font-bold mt-1">用快捷方式把记账缩短到 1 秒</h3>
+            <p class="text-sm text-indigo-100/90 mt-1.5 max-w-2xl">
+              支持 <strong>键盘盲操快捷键</strong>、<strong>URL Scheme 自动入账</strong>（可接入 iOS 快捷指令 / 书签 / 桌面图标）、以及 <strong>JSON/CSV 备份恢复</strong>。
+            </p>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <!-- URL Shortcut Generator -->
+            <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm space-y-4">
+              <div>
+                <h4 class="text-sm font-bold flex items-center gap-2"><i data-lucide="link" class="w-4 h-4 text-indigo-500"></i> 快捷指令 URL 生成器</h4>
+                <p class="text-xs text-slate-400 mt-0.5">打开生成的链接即可自动记账，完美适配 iOS 快捷指令「打开 URL」动作或浏览器书签</p>
+              </div>
+              <div class="grid grid-cols-2 gap-3 text-xs">
+                <div>
+                  <label class="text-slate-500 block mb-1">类型</label>
+                  <select id="sc-type" class="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 outline-none">
+                    <option value="expense">支出</option>
+                    <option value="income">收入</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="text-slate-500 block mb-1">金额</label>
+                  <input id="sc-amount" type="number" value="18" class="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 outline-none tabular-nums" />
+                </div>
+                <div>
+                  <label class="text-slate-500 block mb-1">分类</label>
+                  <input id="sc-cat" type="text" value="社交" class="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 outline-none" />
+                </div>
+                <div>
+                  <label class="text-slate-500 block mb-1">备注</label>
+                  <input id="sc-note" type="text" value="瑞幸咖啡" class="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 outline-none" />
+                </div>
+              </div>
+              <div class="p-3 rounded-xl bg-slate-100 dark:bg-slate-800 text-[11px] font-mono break-all text-slate-700 dark:text-slate-300" id="sc-url-output"></div>
+              <div class="flex gap-2">
+                <button id="btn-copy-sc-url" class="flex-1 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition">复制快捷链接</button>
+                <button id="btn-test-sc-url" class="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-semibold transition">立即模拟触发</button>
+              </div>
+              <div class="text-[11px] text-slate-500 dark:text-slate-400 bg-indigo-50/70 dark:bg-indigo-950/40 p-3 rounded-xl leading-relaxed">
+                <strong>iOS 快捷指令联动步骤：</strong><br/>
+                1. 新建快捷指令 → 添加「要求输入数字」作为金额。<br/>
+                2. 添加「URL」动作，填入上述链接并将 <code class="px-1 bg-white/70 dark:bg-slate-800 rounded">amount=18</code> 替换为输入变量。<br/>
+                3. 添加「打开 URL」动作，添加到主屏幕或绑定背面轻点两下即可秒记账！
+              </div>
+            </div>
+
+            <!-- Keyboard Shortcuts Cheatsheet -->
+            <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm flex flex-col justify-between gap-4">
+              <div>
+                <h4 class="text-sm font-bold flex items-center gap-2 mb-3"><i data-lucide="keyboard" class="w-4 h-4 text-indigo-500"></i> 键盘快捷键速查</h4>
+                <div class="space-y-2.5 text-sm">
+                  ${[
+                    ['打开极速记账弹窗', 'N'],
+                    ['打开智能命令面板（支持自然语言）', 'Ctrl + K'],
+                    ['切换 总览 / 流水 / 统计 / 资产 / 预算 / 快捷', '1 - 6'],
+                    ['一键隐藏 / 显示金额（隐私模式）', 'H'],
+                    ['关闭当前弹窗', 'Esc'],
+                    ['打开快捷键帮助弹窗', '?']
+                  ].map(([desc, key]) => `
+                    <div class="flex items-center justify-between py-1.5 border-b border-slate-100 dark:border-slate-800 last:border-0">
+                      <span class="text-xs sm:text-sm text-slate-600 dark:text-slate-300">${desc}</span>
+                      <span class="kbd">${key}</span>
+                    </div>
+                  `).join('')}
+                </div>
+              </div>
+
+              <!-- Backup / Restore -->
+              <div class="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
+                <h4 class="text-xs font-bold uppercase tracking-wider text-slate-400">数据导入导出与备份</h4>
+                <div class="flex flex-wrap gap-2">
+                  <button id="btn-sc-csv" class="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-semibold flex items-center gap-1.5">
+                    <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5"></i> 导出 Excel CSV
+                  </button>
+                  <button id="btn-sc-json-export" class="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-semibold flex items-center gap-1.5">
+                    <i data-lucide="download" class="w-3.5 h-3.5"></i> 导出 JSON 备份
+                  </button>
+                  <label class="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-semibold flex items-center gap-1.5 cursor-pointer">
+                    <i data-lucide="upload" class="w-3.5 h-3.5"></i> 导入 JSON
+                    <input id="input-import-json" type="file" accept=".json" class="hidden" />
+                  </label>
+                  <button id="btn-reset-demo" class="px-3 py-2 rounded-xl bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 hover:bg-rose-100 text-xs font-semibold">重置演示数据</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+
+      const updateUrl = () => {
+        const params = new URLSearchParams({
+          action: 'add',
+          type: document.getElementById('sc-type').value,
+          amount: document.getElementById('sc-amount').value || '0',
+          category: document.getElementById('sc-cat').value || '其他',
+          note: document.getElementById('sc-note').value || ''
+        });
+        document.getElementById('sc-url-output').textContent = `${baseUrl}?${params.toString()}`;
+      };
+      ['sc-type', 'sc-amount', 'sc-cat', 'sc-note'].forEach(id => {
+        document.getElementById(id).addEventListener('input', updateUrl);
+      });
+      updateUrl();
+
+      document.getElementById('btn-copy-sc-url').onclick = () => copyText(document.getElementById('sc-url-output').textContent, '已复制快捷指令 URL');
+      document.getElementById('btn-test-sc-url').onclick = () => {
+        addTransaction({
+          type: document.getElementById('sc-type').value,
+          amount: parseFloat(document.getElementById('sc-amount').value) || 18,
+          category: document.getElementById('sc-cat').value || '社交',
+          accountId: state.accounts[0]?.id,
+          date: todayStr,
+          note: (document.getElementById('sc-note').value || '快捷触发') + '（快捷指令）',
+          mood: 'worth'
+        }, '快捷指令已成功触发并入账');
+      };
+
+      document.getElementById('btn-sc-csv').onclick = exportCSV;
+      document.getElementById('btn-sc-json-export').onclick = exportJSON;
+      document.getElementById('input-import-json').onchange = importJSON;
+      document.getElementById('btn-reset-demo').onclick = () => {
+        state = getDefaultState();
+        saveState();
+        render();
+        showToast('已重置为初始演示数据');
+      };
+    }
+
+    // =========================================================================
+    // Modals (记账弹窗 with 内置计算器 / 智能命令面板 / 模板 / 账户 / 周期 / 快捷键)
+    // =========================================================================
+    function openModal(html, onClose = null) {
+      const root = document.getElementById('modal-root');
+      root.classList.remove('hidden');
+      root.innerHTML = `
+        <div class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 animate-fade-in" id="modal-backdrop">
+          <div class="bg-white dark:bg-slate-900 w-full sm:max-w-lg rounded-t-3xl sm:rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 max-h-[92vh] overflow-y-auto animate-slide-up">
+            ${html}
+          </div>
+        </div>
+      `;
+      if (window.lucide) lucide.createIcons();
+      document.getElementById('modal-backdrop').onclick = (e) => {
+        if (e.target.id === 'modal-backdrop') { closeModal(); if (onClose) onClose(); }
+      };
+    }
+    function closeModal() {
+      const root = document.getElementById('modal-root');
+      root.classList.add('hidden');
+      root.innerHTML = '';
+    }
+
+    function openTxModal(editingTx = null) {
+      let type = editingTx ? editingTx.type : 'expense';
+      let selectedCat = editingTx ? editingTx.category : '餐饮';
+      let selectedMood = editingTx ? editingTx.mood : 'essential';
+      let amountExpr = editingTx ? String(editingTx.amount) : '';
+
+      const renderForm = () => {
+        const cats = type === 'income' ? CATEGORIES.income : CATEGORIES.expense;
+        if (type !== 'transfer' && !cats.find(c => c.id === selectedCat)) selectedCat = cats[0].id;
+
+        openModal(`
+          <div class="p-5 space-y-4">
+            <div class="flex items-center justify-between">
+              <div class="flex bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
+                ${[['expense', '支出'], ['income', '收入'], ['transfer', '转账']].map(([val, lbl]) => `
+                  <button data-tx-type="${val}" class="px-4 py-1.5 rounded-lg text-xs font-semibold transition ${type === val ? 'bg-white dark:bg-slate-700 text-indigo-600 dark:text-indigo-400 shadow-sm' : 'text-slate-500'}">${lbl}</button>
+                `).join('')}
+              </div>
+              <button id="btn-close-tx" class="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+
+            <!-- Amount with Built-in Calculator Support -->
+            <div class="bg-slate-50 dark:bg-slate-800/70 rounded-2xl p-4 border border-slate-200 dark:border-slate-700">
+              <div class="flex items-center justify-between text-[11px] text-slate-400 mb-1">
+                <span>金额（支持计算式，如 38+12）</span>
+                <span id="calc-preview" class="font-semibold text-indigo-500"></span>
+              </div>
+              <div class="flex items-center gap-2">
+                <span class="text-2xl font-bold text-slate-400">${state.currency}</span>
+                <input id="tx-amount" type="text" inputmode="decimal" value="${escapeHtml(amountExpr)}" placeholder="0.00" class="flex-1 bg-transparent text-3xl font-bold tabular-nums outline-none" autofocus />
+              </div>
+            </div>
+
+            ${type !== 'transfer' ? `
+              <div>
+                <div class="text-xs text-slate-500 mb-2">分类</div>
+                <div class="grid grid-cols-5 gap-2">
+                  ${cats.map(c => `
+                    <button data-tx-cat="${c.id}" class="flex flex-col items-center gap-1 p-2 rounded-xl border text-[11px] font-medium transition ${selectedCat === c.id ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400' : 'border-transparent hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400'}">
+                      <div class="w-8 h-8 rounded-lg ${c.bg} ${c.text} flex items-center justify-center"><i data-lucide="${c.icon}" class="w-4 h-4"></i></div>
+                      <span>${c.id}</span>
+                    </button>
+                  `).join('')}
+                </div>
+              </div>
+            ` : ''}
+
+            <div class="grid grid-cols-2 gap-3 text-xs">
+              <div>
+                <label class="text-slate-500 block mb-1">${type === 'transfer' ? '转出账户' : '账户'}</label>
+                <select id="tx-account" class="w-full px-3 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 outline-none font-medium">
+                  ${state.accounts.map(a => `<option value="${a.id}" ${(editingTx?.accountId || state.accounts[0]?.id) === a.id ? 'selected' : ''}>${escapeHtml(a.name)}</option>`).join('')}
+                </select>
+              </div>
+              ${type === 'transfer' ? `
+                <div>
+                  <label class="text-slate-500 block mb-1">转入账户</label>
+                  <select id="tx-to-account" class="w-full px-3 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 outline-none font-medium">
+                    ${state.accounts.map(a => `<option value="${a.id}" ${(editingTx?.toAccountId || state.accounts[1]?.id) === a.id ? 'selected' : ''}>${escapeHtml(a.name)}</option>`).join('')}
+                  </select>
+                </div>
+              ` : `
+                <div>
+                  <label class="text-slate-500 block mb-1">日期</label>
+                  <input id="tx-date" type="date" value="${editingTx ? editingTx.date : todayStr}" class="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 outline-none font-medium" />
+                </div>
+              `}
+            </div>
+
+            ${type === 'transfer' ? `
+              <div class="text-xs">
+                <label class="text-slate-500 block mb-1">日期</label>
+                <input id="tx-date" type="date" value="${editingTx ? editingTx.date : todayStr}" class="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 outline-none font-medium" />
+              </div>
+            ` : ''}
+
+            ${type === 'expense' ? `
+              <div>
+                <div class="text-xs text-slate-500 mb-1.5">消费情绪（可选，用于冷静期洞察）</div>
+                <div class="flex gap-2 flex-wrap">
+                  ${MOODS.map(m => `
+                    <button data-tx-mood="${m.id}" class="px-2.5 py-1 rounded-lg border text-xs font-medium transition ${selectedMood === m.id ? m.cls + ' ring-1 ring-indigo-500/40' : 'border-slate-200 dark:border-slate-700 text-slate-500'}">${m.emoji} ${m.label}</button>
+                  `).join('')}
+                </div>
+              </div>
+            ` : ''}
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <input id="tx-note" type="text" value="${escapeHtml(editingTx?.note || '')}" placeholder="备注（如：和朋友吃火锅）" class="px-3 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 outline-none" />
+              <input id="tx-tags" type="text" value="${escapeHtml((editingTx?.tags || []).join(' '))}" placeholder="标签（空格分隔，如：工作餐 报销）" class="px-3 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 outline-none" />
+            </div>
+
+            <div class="flex gap-2 pt-2">
+              ${editingTx ? `<button id="btn-tx-delete" class="px-4 py-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 text-rose-600 text-sm font-semibold hover:bg-rose-100">删除</button>` : ''}
+              <button id="btn-tx-save" class="flex-1 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold shadow-sm transition">
+                ${editingTx ? '保存修改' : '确认记账'}
+              </button>
+            </div>
+          </div>
+        `);
+
+        const amtInput = document.getElementById('tx-amount');
+        const calcPreview = document.getElementById('calc-preview');
+        const refreshCalc = () => {
+          amountExpr = amtInput.value;
+          const v = evaluateMathExpr(amountExpr);
+          calcPreview.textContent = (/[+\-*/]/.test(amountExpr) && Number.isFinite(v)) ? `= ${fmt(v)}` : '';
+        };
+        amtInput.addEventListener('input', refreshCalc);
+        refreshCalc();
+        setTimeout(() => amtInput.focus(), 50);
+
+        document.getElementById('btn-close-tx').onclick = closeModal;
+        document.querySelectorAll('[data-tx-type]').forEach(b => b.onclick = () => { type = b.dataset.txType; renderForm(); });
+        document.querySelectorAll('[data-tx-cat]').forEach(b => b.onclick = () => { selectedCat = b.dataset.txCat; renderForm(); });
+        document.querySelectorAll('[data-tx-mood]').forEach(b => b.onclick = () => { selectedMood = selectedMood === b.dataset.txMood ? '' : b.dataset.txMood; renderForm(); });
+
+        const delBtn = document.getElementById('btn-tx-delete');
+        if (delBtn) delBtn.onclick = () => { deleteTransaction(editingTx.id); closeModal(); };
+
+        document.getElementById('btn-tx-save').onclick = () => {
+          const val = evaluateMathExpr(amtInput.value);
+          if (!Number.isFinite(val) || val <= 0) return showToast('请输入大于 0 的有效金额', 'error');
+          const accId = document.getElementById('tx-account').value;
+          const toAccId = type === 'transfer' ? document.getElementById('tx-to-account').value : null;
+          if (type === 'transfer' && accId === toAccId) return showToast('转出与转入账户不能相同', 'error');
+          const tags = document.getElementById('tx-tags').value.trim().split(/\s+/).filter(Boolean).map(t => t.replace(/^#/, ''));
+          const payload = {
+            type,
+            amount: val,
+            category: type === 'transfer' ? '转账' : selectedCat,
+            accountId: accId,
+            toAccountId: toAccId,
+            date: document.getElementById('tx-date').value || todayStr,
+            note: document.getElementById('tx-note').value.trim(),
+            tags,
+            mood: type === 'expense' ? selectedMood : ''
+          };
+          if (editingTx) updateTransaction(editingTx.id, payload);
+          else addTransaction(payload);
+          closeModal();
+        };
+      };
+      renderForm();
+    }
+
+    function openCommandPalette() {
+      openModal(`
+        <div class="p-4 space-y-3">
+          <div class="flex items-center gap-2.5 border-b border-slate-100 dark:border-slate-800 pb-3">
+            <i data-lucide="sparkles" class="w-5 h-5 text-indigo-500"></i>
+            <input id="cmd-input" type="text" placeholder="输入自然语言记账（如：咖啡 25 微信）或搜索命令..." class="flex-1 bg-transparent text-sm outline-none" autofocus />
+            <span class="kbd">Esc</span>
+          </div>
+          <div id="cmd-results" class="space-y-1 max-h-72 overflow-y-auto"></div>
+        </div>
+      `);
+      const input = document.getElementById('cmd-input');
+      const results = document.getElementById('cmd-results');
+
+      const commands = [
+        { label: '记一笔新账单', hint: 'N', icon: 'plus-circle', run: () => { closeModal(); openTxModal(); } },
+        { label: '切换到 统计分析', hint: '3', icon: 'pie-chart', run: () => { state.activeTab = 'analytics'; saveState(); render(); closeModal(); } },
+        { label: '切换到 资产管理', hint: '4', icon: 'landmark', run: () => { state.activeTab = 'accounts'; saveState(); render(); closeModal(); } },
+        { label: '切换到 快捷中心', hint: '6', icon: 'zap', run: () => { state.activeTab = 'shortcuts'; saveState(); render(); closeModal(); } },
+        { label: '切换 隐私模式（隐藏金额）', hint: 'H', icon: 'eye-off', run: () => { state.privacy = !state.privacy; saveState(); render(); closeModal(); } },
+        { label: '切换 深浅色主题', hint: 'Theme', icon: 'moon', run: () => { state.darkMode = !state.darkMode; saveState(); render(); closeModal(); } },
+        { label: '导出 CSV 表格', hint: 'Export', icon: 'download', run: () => { exportCSV(); closeModal(); } }
+      ];
+
+      const renderCmdList = () => {
+        const q = input.value.trim();
+        const parsed = parseNaturalLanguage(q);
+        let html = '';
+        if (parsed && parsed.valid) {
+          html += `<button id="cmd-nlp-run" class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 text-sm font-semibold">
+            <span class="flex items-center gap-2"><i data-lucide="sparkles" class="w-4 h-4"></i> 智能记账：${escapeHtml(parsed.category)} ${fmt(parsed.amount)} (${escapeHtml(parsed.note)})</span>
+            <span class="kbd">Enter</span>
+          </button>`;
+        }
+        const matched = commands.filter(c => !q || c.label.toLowerCase().includes(q.toLowerCase()));
+        html += matched.map((c, i) => `
+          <button data-cmd-idx="${i}" class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-sm text-left transition">
+            <span class="flex items-center gap-2.5"><i data-lucide="${c.icon}" class="w-4 h-4 text-slate-400"></i>${c.label}</span>
+            <span class="kbd">${c.hint}</span>
+          </button>
+        `).join('');
+        results.innerHTML = html || `<div class="py-6 text-center text-xs text-slate-400">未找到匹配命令，可尝试输入带金额的短句直接记账</div>`;
+        if (window.lucide) lucide.createIcons();
+
+        const nlpBtn = document.getElementById('cmd-nlp-run');
+        if (nlpBtn) nlpBtn.onclick = () => { addTransaction(parsed, `智能入账：${parsed.category} ${fmt(parsed.amount)}`); closeModal(); };
+        results.querySelectorAll('[data-cmd-idx]').forEach(b => {
+          b.onclick = () => matched[Number(b.dataset.cmdIdx)].run();
+        });
+      };
+
+      input.addEventListener('input', renderCmdList);
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          const parsed = parseNaturalLanguage(input.value.trim());
+          if (parsed && parsed.valid) {
+            e.preventDefault();
+            addTransaction(parsed, `智能入账：${parsed.category} ${fmt(parsed.amount)}`);
+            closeModal();
+          }
+        }
+      });
+      renderCmdList();
+      setTimeout(() => input.focus(), 40);
+    }
+
+    function openTemplateModal() {
+      openModal(`
+        <div class="p-5 space-y-4">
+          <div class="flex items-center justify-between">
+            <h3 class="text-base font-bold">管理快捷记账模板</h3>
+            <button onclick="closeModal()" class="p-1 text-slate-400 hover:text-slate-600"><i data-lucide="x" class="w-5 h-5"></i></button>
+          </div>
+          <div class="space-y-2 max-h-56 overflow-y-auto">
+            ${state.templates.map(t => `
+              <div class="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 text-xs">
+                <div><strong>${escapeHtml(t.title)}</strong> · ${escapeHtml(t.category)} · ${fmt(t.amount)}</div>
+                <button data-del-tpl="${t.id}" class="text-rose-500 hover:underline">删除</button>
+              </div>
+            `).join('')}
+          </div>
+          <div class="pt-3 border-t border-slate-100 dark:border-slate-800 grid grid-cols-2 gap-2.5 text-xs">
+            <input id="nt-title" placeholder="模板名称（如：下午茶）" class="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 outline-none" />
+            <input id="nt-amount" type="number" placeholder="默认金额" class="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 outline-none" />
+            <select id="nt-cat" class="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 outline-none">
+              ${CATEGORIES.expense.map(c => `<option value="${c.id}">${c.id}</option>`).join('')}
+            </select>
+            <select id="nt-acc" class="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 outline-none">
+              ${state.accounts.map(a => `<option value="${a.id}">${escapeHtml(a.name)}</option>`).join('')}
+            </select>
+          </div>
+          <button id="btn-save-nt" class="w-full py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700">添加模板</button>
+        </div>
+      `);
+      document.querySelectorAll('[data-del-tpl]').forEach(b => {
+        b.onclick = () => {
+          state.templates = state.templates.filter(t => t.id !== b.dataset.delTpl);
+          saveState();
+          openTemplateModal();
+          render();
+        };
+      });
+      document.getElementById('btn-save-nt').onclick = () => {
+        const title = document.getElementById('nt-title').value.trim();
+        const amount = parseFloat(document.getElementById('nt-amount').value);
+        if (!title || !Number.isFinite(amount) || amount <= 0) return showToast('请填写模板名称和有效金额', 'error');
+        state.templates.push({
+          id: uid('tpl'), title, amount, type: 'expense',
+          category: document.getElementById('nt-cat').value,
+          accountId: document.getElementById('nt-acc').value,
+          mood: 'worth', note: title
+        });
+        saveState();
+        closeModal();
+        render();
+        showToast(`已新增快捷模板「${title}」`);
+      };
+    }
+
+    function openAccountModal(editing = null) {
+      openModal(`
+        <div class="p-5 space-y-4">
+          <div class="flex items-center justify-between">
+            <h3 class="text-base font-bold">${editing ? '编辑账户' : '新增账户'}</h3>
+            <button onclick="closeModal()" class="p-1 text-slate-400"><i data-lucide="x" class="w-5 h-5"></i></button>
+          </div>
+          <div class="space-y-3 text-xs">
+            <div><label class="text-slate-500 block mb-1">账户名称</label><input id="acc-name" value="${escapeHtml(editing?.name || '')}" placeholder="如：工商银行 / 现金" class="w-full px-3 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 outline-none" /></div>
+            <div><label class="text-slate-500 block mb-1">类型</label>
+              <select id="acc-type" class="w-full px-3 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 outline-none">
+                <option value="wallet" ${editing?.type === 'wallet' ? 'selected' : ''}>电子钱包 / 现金</option>
+                <option value="bank" ${editing?.type === 'bank' ? 'selected' : ''}>银行储蓄卡</option>
+                <option value="credit" ${editing?.type === 'credit' ? 'selected' : ''}>信用卡（负债填负数）</option>
+                <option value="invest" ${editing?.type === 'invest' ? 'selected' : ''}>投资理财</option>
+              </select>
+            </div>
+            <div><label class="text-slate-500 block mb-1">当前余额</label><input id="acc-balance" type="number" step="0.01" value="${editing ? editing.balance : 0}" class="w-full px-3 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 outline-none tabular-nums" /></div>
+          </div>
+          <button id="btn-save-acc" class="w-full py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700">保存账户</button>
+        </div>
+      `);
+      document.getElementById('btn-save-acc').onclick = () => {
+        const name = document.getElementById('acc-name').value.trim();
+        const type = document.getElementById('acc-type').value;
+        const balance = parseFloat(document.getElementById('acc-balance').value) || 0;
+        if (!name) return showToast('请输入账户名称', 'error');
+        if (editing) {
+          editing.name = name; editing.type = type; editing.balance = balance;
+        } else {
+          state.accounts.push({ id: uid('a'), name, type, balance, icon: type === 'credit' ? 'credit-card' : 'wallet', color: type === 'credit' ? '#f97316' : '#6366f1' });
+        }
+        saveState();
+        closeModal();
+        render();
+        showToast('账户已保存');
+      };
+    }
+
+    function openGoalModal() {
+      openModal(`
+        <div class="p-5 space-y-4">
+          <div class="flex items-center justify-between">
+            <h3 class="text-base font-bold">新建存钱罐目标</h3>
+            <button onclick="closeModal()" class="p-1 text-slate-400"><i data-lucide="x" class="w-5 h-5"></i></button>
+          </div>
+          <div class="space-y-3 text-xs">
+            <input id="goal-name" placeholder="目标名称（如：换新手机）" class="w-full px-3 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 outline-none" />
+            <input id="goal-target" type="number" placeholder="目标金额" class="w-full px-3 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 outline-none" />
+            <input id="goal-current" type="number" placeholder="已存金额（默认 0）" class="w-full px-3 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 outline-none" />
+          </div>
+          <button id="btn-save-goal" class="w-full py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700">创建目标</button>
+        </div>
+      `);
+      document.getElementById('btn-save-goal').onclick = () => {
+        const name = document.getElementById('goal-name').value.trim();
+        const target = parseFloat(document.getElementById('goal-target').value);
+        const current = parseFloat(document.getElementById('goal-current').value) || 0;
+        if (!name || !Number.isFinite(target) || target <= 0) return showToast('请输入有效名称和目标金额', 'error');
+        state.goals.push({ id: uid('g'), name, target, current, icon: 'target', deadline: '2027-12' });
+        saveState();
+        closeModal();
+        render();
+        showToast('已创建存钱罐目标');
+      };
+    }
+
+    function openRecurringModal() {
+      openModal(`
+        <div class="p-5 space-y-4">
+          <div class="flex items-center justify-between">
+            <h3 class="text-base font-bold">添加周期账单 / 订阅</h3>
+            <button onclick="closeModal()" class="p-1 text-slate-400"><i data-lucide="x" class="w-5 h-5"></i></button>
+          </div>
+          <div class="grid grid-cols-2 gap-3 text-xs">
+            <input id="rec-title" placeholder="名称（如：网盘会员）" class="col-span-2 px-3 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 outline-none" />
+            <input id="rec-amount" type="number" placeholder="金额" class="px-3 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 outline-none" />
+            <input id="rec-day" type="number" min="1" max="28" value="1" placeholder="每月几号" class="px-3 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 outline-none" />
+            <select id="rec-cat" class="px-3 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 outline-none">
+              ${CATEGORIES.expense.map(c => `<option value="${c.id}">${c.id}</option>`).join('')}
+            </select>
+            <select id="rec-acc" class="px-3 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 outline-none">
+              ${state.accounts.map(a => `<option value="${a.id}">${escapeHtml(a.name)}</option>`).join('')}
+            </select>
+          </div>
+          <button id="btn-save-rec" class="w-full py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700">保存周期项</button>
+        </div>
+      `);
+      document.getElementById('btn-save-rec').onclick = () => {
+        const title = document.getElementById('rec-title').value.trim();
+        const amount = parseFloat(document.getElementById('rec-amount').value);
+        if (!title || !Number.isFinite(amount) || amount <= 0) return showToast('请填写名称和有效金额', 'error');
+        state.recurring.push({
+          id: uid('r'), title, amount, type: 'expense',
+          category: document.getElementById('rec-cat').value,
+          accountId: document.getElementById('rec-acc').value,
+          day: Math.min(28, Math.max(1, parseInt(document.getElementById('rec-day').value) || 1)),
+          active: true, appliedMonth: ''
+        });
+        saveState();
+        closeModal();
+        render();
+        showToast('已添加周期账单');
+      };
+    }
+
+    function openAddLedgerModal() {
+      openModal(`
+        <div class="p-5 space-y-4">
+          <div class="flex items-center justify-between">
+            <h3 class="text-base font-bold">新建账本</h3>
+            <button onclick="closeModal()" class="p-1 text-slate-400"><i data-lucide="x" class="w-5 h-5"></i></button>
+          </div>
+          <input id="new-ledger-name" placeholder="账本名称（如：装修账本 / 育儿账本）" class="w-full px-3 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-sm outline-none" />
+          <button id="btn-save-ledger" class="w-full py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700">创建并切换</button>
+        </div>
+      `);
+      document.getElementById('btn-save-ledger').onclick = () => {
+        const name = document.getElementById('new-ledger-name').value.trim();
+        if (!name) return showToast('请输入账本名称', 'error');
+        const id = uid('l');
+        state.ledgers.push({ id, name, icon: 'book' });
+        state.activeLedgerId = id;
+        saveState();
+        closeModal();
+        render();
+        showToast(`已创建并切换至「${name}」`);
+      };
+    }
+
+    function openShortcutsHelpModal() {
+      openModal(`
+        <div class="p-5 space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="text-base font-bold flex items-center gap-2"><i data-lucide="keyboard" class="w-4 h-4 text-indigo-500"></i> 键盘快捷键</h3>
+            <button onclick="closeModal()" class="p-1 text-slate-400"><i data-lucide="x" class="w-5 h-5"></i></button>
+          </div>
+          <div class="space-y-2 text-sm">
+            ${[
+              ['极速记账弹窗', 'N'],
+              ['智能自然语言命令面板', 'Ctrl + K'],
+              ['快速切换页面 Tab', '1 - 6'],
+              ['隐私模式（隐藏/显示金额）', 'H'],
+              ['关闭弹窗', 'Esc'],
+              ['查看本帮助', '?']
+            ].map(([d, k]) => `<div class="flex items-center justify-between py-1.5 border-b border-slate-100 dark:border-slate-800 last:border-0"><span>${d}</span><span class="kbd">${k}</span></div>`).join('')}
+          </div>
+        </div>
+      `);
+    }
+
+    // =========================================================================
+    // Export / Import
+    // =========================================================================
+    function downloadBlob(content, filename, mime) {
+      const blob = new Blob([content], { type: mime });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+
+    function exportCSV() {
+      const header = ['日期', '账本', '类型', '分类', '金额', '账户', '备注', '标签', '情绪'];
+      const rows = state.transactions.map(t => {
+        const ledger = state.ledgers.find(l => l.id === t.ledgerId)?.name || '';
+        const acc = getAccountById(t.accountId)?.name || '';
+        const typeStr = t.type === 'income' ? '收入' : (t.type === 'transfer' ? '转账' : '支出');
+        const moodStr = getMoodMeta(t.mood)?.label || '';
+        return [t.date, ledger, typeStr, t.category, t.amount, acc, t.note || '', (t.tags || []).join(';'), moodStr]
+          .map(v => `"${String(v).replace(/"/g, '""')}"`).join(',');
+      });
+      const csv = '\uFEFF' + [header.join(','), ...rows].join('\n');
+      downloadBlob(csv, `轻记账单备份_${todayStr}.csv`, 'text/csv;charset=utf-8;');
+      showToast('已导出 CSV 账单文件');
+    }
+
+    function exportJSON() {
+      downloadBlob(JSON.stringify(state, null, 2), `SwiftLedger_backup_${todayStr}.json`, 'application/json');
+      showToast('已导出 JSON 完整备份');
+    }
+
+    function importJSON(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(reader.result);
+          if (!Array.isArray(parsed.transactions)) throw new Error('Invalid backup');
+          state = { ...getDefaultState(), ...parsed };
+          saveState();
+          render();
+          showToast('备份数据已成功导入');
+        } catch {
+          showToast('JSON 备份格式无效', 'error');
+        }
+      };
+      reader.readAsText(file);
+    }
+
+    // =========================================================================
+    // Month Shift & Global Keyboard Shortcuts
+    // =========================================================================
+    function shiftMonth(delta) {
+      const [y, m] = state.selectedMonth.split('-').map(Number);
+      const dt = new Date(y, m - 1 + delta, 1);
+      state.selectedMonth = formatMonth(dt);
+      saveState();
+      render();
+    }
+
+    document.getElementById('btn-prev-month').onclick = () => shiftMonth(-1);
+    document.getElementById('btn-next-month').onclick = () => shiftMonth(1);
+    document.getElementById('btn-prev-month-m').onclick = () => shiftMonth(-1);
+    document.getElementById('btn-next-month-m').onclick = () => shiftMonth(1);
+    document.getElementById('btn-toggle-privacy').onclick = () => { state.privacy = !state.privacy; saveState(); render(); };
+    document.getElementById('btn-toggle-theme').onclick = () => { state.darkMode = !state.darkMode; saveState(); render(); };
+    document.getElementById('btn-open-cmd').onclick = openCommandPalette;
+    document.getElementById('btn-sidebar-cmd').onclick = openCommandPalette;
+    document.getElementById('btn-sidebar-add').onclick = () => openTxModal();
+    document.getElementById('fab-add').onclick = () => openTxModal();
+    document.getElementById('btn-add-ledger').onclick = openAddLedgerModal;
+    document.getElementById('btn-open-shortcuts-help').onclick = openShortcutsHelpModal;
+
+    document.addEventListener('keydown', (e) => {
+      const isTyping = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName);
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        openCommandPalette();
+        return;
+      }
+      if (e.key === 'Escape') {
+        closeModal();
+        return;
+      }
+      if (isTyping) return;
+      const k = e.key.toLowerCase();
+      if (k === 'n') { e.preventDefault(); openTxModal(); }
+      else if (k === 'h') { state.privacy = !state.privacy; saveState(); render(); }
+      else if (k === '?') { openShortcutsHelpModal(); }
+      else if (['1', '2', '3', '4', '5', '6'].includes(k)) {
+        const idx = parseInt(k, 10) - 1;
+        if (NAV_ITEMS[idx]) {
+          state.activeTab = NAV_ITEMS[idx].id;
+          saveState();
+          render();
+        }
+      }
+    });
+
+    // =========================================================================
+    // URL Query Parameter Shortcut Trigger (iOS Shortcuts / Bookmarks Integration)
+    // =========================================================================
+    function handleUrlShortcut() {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('action') === 'add') {
+        const amount = parseFloat(params.get('amount'));
+        if (Number.isFinite(amount) && amount > 0) {
+          addTransaction({
+            type: params.get('type') === 'income' ? 'income' : 'expense',
+            amount,
+            category: params.get('category') || '其他',
+            accountId: state.accounts[0]?.id,
+            date: todayStr,
+            note: (params.get('note') || '快捷指令入账')
+          }, `快捷链接自动入账：${fmt(amount)}`);
+        }
+        try { window.history.replaceState({}, '', window.location.pathname); } catch {}
+      }
+    }
+
+    // Boot
+    render();
+    handleUrlShortcut();
+  </script>
+</body>
+</html>
