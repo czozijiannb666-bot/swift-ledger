@@ -154,7 +154,7 @@
       </header>
 
       <!-- Main View Area -->
-      <main id="main-content" class="flex-1 px-4 lg:px-8 py-5 pb-24 lg:pb-10 max-w-6xl w-full mx-auto"></main>
+      <main id="main-content" class="flex-1 px-4 lg:px-8 py-5 pb-28 lg:pb-10 max-w-6xl w-full mx-auto"></main>
     </div>
 
     <!-- Mobile Bottom Navigation -->
@@ -176,7 +176,7 @@
     // =========================================================================
     // Constants & Seed Data
     // =========================================================================
-    const STORAGE_KEY = 'swiftledger_v1_state';
+    const STORAGE_KEY = 'swiftledger_v2_clean';
     const TODAY = new Date();
     const formatDate = (d) => {
       const y = d.getFullYear();
@@ -231,6 +231,43 @@
       { id: 'budget', label: '预算', icon: 'target', key: '5' },
       { id: 'shortcuts', label: '快捷', icon: 'zap', key: '6' }
     ];
+
+    function getCleanState() {
+      return {
+        activeTab: 'dashboard',
+        activeLedgerId: 'l_daily',
+        selectedMonth: currentMonthStr,
+        privacy: false,
+        darkMode: false,
+        currency: '¥',
+        ledgers: [
+          { id: 'l_daily', name: '日常账本', icon: 'home' }
+        ],
+        accounts: [
+          { id: 'a_wechat', name: '微信钱包', type: 'wallet', balance: 0, icon: 'message-circle', color: '#22c55e' },
+          { id: 'a_alipay', name: '支付宝', type: 'wallet', balance: 0, icon: 'smartphone', color: '#3b82f6' },
+          { id: 'a_bank', name: '银行储蓄卡', type: 'bank', balance: 0, icon: 'landmark', color: '#f43f5e' },
+          { id: 'a_credit', name: '信用卡', type: 'credit', balance: 0, limit: 20000, icon: 'credit-card', color: '#f97316' }
+        ],
+        monthlyBudget: 5000,
+        categoryBudgets: {
+          '餐饮': 1500,
+          '交通': 400,
+          '购物': 1000,
+          '娱乐': 500,
+          '居家': 1200,
+          '订阅': 200
+        },
+        recurring: [],
+        templates: [
+          { id: 't1', title: '早餐/咖啡', type: 'expense', amount: 15, category: '餐饮', accountId: 'a_wechat', mood: 'essential', note: '早餐' },
+          { id: 't2', title: '通勤地铁', type: 'expense', amount: 5, category: '交通', accountId: 'a_alipay', mood: 'essential', note: '通勤' },
+          { id: 't3', title: '午餐', type: 'expense', amount: 30, category: '餐饮', accountId: 'a_wechat', mood: 'essential', note: '工作午餐' }
+        ],
+        goals: [],
+        transactions: []
+      };
+    }
 
     function getDefaultState() {
       const m = currentMonthStr;
@@ -317,12 +354,12 @@
         const raw = localStorage.getItem(STORAGE_KEY);
         if (raw) {
           const parsed = JSON.parse(raw);
-          return { ...getDefaultState(), ...parsed };
+          return { ...getCleanState(), ...parsed };
         }
       } catch (e) {
         console.warn('localStorage unavailable', e);
       }
-      return getDefaultState();
+      return getCleanState();
     }
 
     function saveState() {
@@ -1620,7 +1657,8 @@
                     <i data-lucide="upload" class="w-3.5 h-3.5"></i> 导入 JSON
                     <input id="input-import-json" type="file" accept=".json" class="hidden" />
                   </label>
-                  <button id="btn-reset-demo" class="px-3 py-2 rounded-xl bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 hover:bg-rose-100 text-xs font-semibold">重置演示数据</button>
+                  <button id="btn-clear-all" class="px-3 py-2 rounded-xl bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 hover:bg-rose-100 text-xs font-semibold">清空全部数据</button>
+                  <button id="btn-reset-demo" class="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-semibold">加载演示数据</button>
                 </div>
               </div>
             </div>
@@ -1659,11 +1697,31 @@
       document.getElementById('btn-sc-csv').onclick = exportCSV;
       document.getElementById('btn-sc-json-export').onclick = exportJSON;
       document.getElementById('input-import-json').onchange = importJSON;
+      document.getElementById('btn-clear-all').onclick = () => {
+        openModal(`
+          <div class="p-5 space-y-4">
+            <h3 class="text-base font-bold text-rose-600">确认清空全部数据？</h3>
+            <p class="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">此操作会清空所有账单流水、将账户余额归零、移除存钱罐和周期账单，恢复为全新的空白账本。建议先导出 JSON 备份。</p>
+            <div class="flex gap-2 justify-end">
+              <button id="btn-cancel-clear" class="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-semibold">取消</button>
+              <button id="btn-confirm-clear" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold">确认清空</button>
+            </div>
+          </div>
+        `);
+        document.getElementById('btn-cancel-clear').onclick = closeModal;
+        document.getElementById('btn-confirm-clear').onclick = () => {
+          state = getCleanState();
+          saveState();
+          closeModal();
+          render();
+          showToast('已清空，当前为全新空白账本');
+        };
+      };
       document.getElementById('btn-reset-demo').onclick = () => {
         state = getDefaultState();
         saveState();
         render();
-        showToast('已重置为初始演示数据');
+        showToast('已加载演示数据');
       };
     }
 
@@ -2150,7 +2208,7 @@
         try {
           const parsed = JSON.parse(reader.result);
           if (!Array.isArray(parsed.transactions)) throw new Error('Invalid backup');
-          state = { ...getDefaultState(), ...parsed };
+          state = { ...getCleanState(), ...parsed };
           saveState();
           render();
           showToast('备份数据已成功导入');
